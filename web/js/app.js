@@ -1,6 +1,6 @@
 import { loadState, addDelta, BufetError } from './api.js';
 import {
-  CountSync, orderItems, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank,
+  CountSync, orderItemsBy, parseSortMode, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank,
 } from './logic.js';
 
 // Výchozí URL a token (obdoba BuildConfig v Android aplikaci). config.js nemusí existovat.
@@ -42,6 +42,7 @@ const st = {
   error: null,
   current: null,
   favorite: storage.get('favorite'),
+  sortMode: parseSortMode(storage.get('sort')),
   orders: new Map(),
   view: 'main',
 };
@@ -79,7 +80,7 @@ function count(item, person) {
 }
 
 function orderFor(person) {
-  return orderItems(st.sheet.items, (it) => count(it, person));
+  return orderItemsBy(st.sortMode, st.sheet.items, (it) => count(it, person));
 }
 
 // ---------------------------------------------------------------------------
@@ -480,6 +481,7 @@ function nextSnackbar() {
 const cfg = {
   form: $('settings-form'), url: $('cfg-url'), token: $('cfg-token'),
   test: $('cfg-test'), spinner: $('cfg-spinner'), result: $('cfg-result'),
+  sortInputs: document.querySelectorAll('input[name="sort"]'),
 };
 
 function formConfig() {
@@ -490,6 +492,7 @@ function openSettings() {
   st.view = 'settings';
   cfg.url.value = st.config.url;
   cfg.token.value = st.config.token;
+  for (const input of cfg.sortInputs) input.checked = input.value === st.sortMode;
   cfg.result.hidden = true;
   render();
 }
@@ -525,6 +528,11 @@ cfg.form.addEventListener('submit', (e) => {
   st.config = formConfig();
   storage.set('url', st.config.url);
   storage.set('token', st.config.token);
+  const checked = [...cfg.sortInputs].find((input) => input.checked);
+  st.sortMode = parseSortMode(checked?.value);
+  storage.set('sort', st.sortMode);
+  // nové řazení hned, ještě před obnovou dat
+  if (st.sheet) st.orders = new Map(st.sheet.people.map((p) => [p, orderFor(p)]));
   closeSettings();
   refresh();
 });

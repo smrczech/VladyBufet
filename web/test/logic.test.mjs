@@ -3,6 +3,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   orderItems, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank, CountSync,
+  orderItemsBy, parseSortMode, SORT_TAKEN, SORT_SHEET,
 } from '../js/logic.js';
 import { loadState, addDelta, validateConfig, BufetError } from '../js/api.js';
 
@@ -25,6 +26,14 @@ test('řazení: vyplněné sestupně podle počtu, pak ostatní v pořadí tabul
 test('řazení: při shodě počtu zůstává pořadí tabulky', () => {
   const order = orderItems(items, countOf('Kuba'));
   assert.ok(order.indexOf(2) < order.indexOf(5));
+});
+
+test('režim řazení: podle odebraných položek, nebo pořadí tabulky', () => {
+  assert.deepEqual(orderItemsBy(SORT_TAKEN, items, countOf('Kuba')), [7, 2, 5, 4, 3, 6]);
+  assert.deepEqual(orderItemsBy(SORT_SHEET, items, countOf('Kuba')), [2, 3, 4, 5, 6, 7]);
+  assert.equal(parseSortMode('sheet'), SORT_SHEET);
+  assert.equal(parseSortMode(null), SORT_TAKEN); // výchozí, i pro neznámou hodnotu
+  assert.equal(parseSortMode('nesmysl'), SORT_TAKEN);
 });
 
 test('applyOrder: nové řádky na konec, neznámé řádky se ignorují', () => {

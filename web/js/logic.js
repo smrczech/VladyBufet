@@ -13,6 +13,19 @@ export function orderItems(items, count) {
   return [...used, ...unused].map((it) => it.row);
 }
 
+/** Režimy řazení položek (Nastavení). */
+export const SORT_TAKEN = 'taken'; // podle odebraných položek (výchozí)
+export const SORT_SHEET = 'sheet'; // v pořadí tabulky
+
+export function parseSortMode(value) {
+  return value === SORT_SHEET ? SORT_SHEET : SORT_TAKEN;
+}
+
+/** Pořadí řádků podle zvoleného režimu. */
+export function orderItemsBy(mode, items, count) {
+  return mode === SORT_SHEET ? items.map((it) => it.row) : orderItems(items, count);
+}
+
 /** Seřadí položky podle uloženého pořadí řádků; položky mimo pořadí dá na konec. */
 export function applyOrder(items, order) {
   if (!order || order.length === 0) return items;

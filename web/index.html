@@ -70,6 +70,19 @@
         <div id="cfg-spinner" class="spinner small" hidden></div>
       </div>
       <p id="cfg-result" class="cfg-result" hidden></p>
+      <fieldset class="choice-group">
+        <legend>Řazení položek</legend>
+        <label class="choice">
+          <input type="radio" name="sort" value="taken">
+          <span>Podle odebraných položek
+            <small>nahoře zboží, které má osoba zapsané, od nejčastějšího</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="sort" value="sheet">
+          <span>Dle tabulky
+            <small>stejné pořadí jako v tabulce</small></span>
+        </label>
+      </fieldset>
       <button type="submit" class="btn btn-filled btn-block">Uložit</button>
     </form>
   </section>
