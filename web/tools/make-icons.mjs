@@ -1,4 +1,5 @@
-// Vygeneruje PNG ikony aplikace (hrnek kávy) bez externích závislostí.
+// Vygeneruje PNG ikony aplikace (pivní půllitr s pěnou) bez externích závislostí.
+// Stejný motiv je ve web/icons/icon.svg a v Android ikoně (ic_launcher_foreground.xml).
 // Spuštění: cd web; npm run icons
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -8,18 +9,37 @@ const outDir = fileURLToPath(new URL('../icons/', import.meta.url));
 mkdirSync(outDir, { recursive: true });
 
 const BG = [0x6d, 0x4c, 0x41];
-const FG = [0xff, 0xff, 0xff];
+const WHITE = [0xff, 0xff, 0xff];
+const BEER = [0xff, 0xb3, 0x00];
+const BEER_LIGHT = [0xff, 0xe0, 0x82];
 
-// Tvary v souřadnicích 0–108 (jako adaptivní ikona Androidu; bezpečná zóna 21–87).
-function mugCoverage(x, y) {
-  // tělo hrnku: obdélník 36–66 × 44–62 + polokruh dole (střed 51,62, r 15)
-  const body = (x >= 36 && x <= 66 && y >= 44 && y <= 62) || Math.hypot(x - 51, y - 62) <= 15 && y >= 62;
-  // ucho: mezikruží se středem 69,55, poloměr 6 ± 2, jen pravá polovina
-  const d = Math.hypot(x - 69, y - 55);
-  const handle = x >= 66 && d >= 4 && d <= 8;
-  // pára: dvě vlnky (sinus) tloušťky 1.5
-  const steam = [45, 53].some((cx) => y >= 29 && y <= 39 && Math.abs(x - (cx + 2 * Math.sin((y - 29) / 10 * 2 * Math.PI))) <= 1.5);
-  return body || handle || steam;
+/** Vzdálenost bodu od zaobleného obdélníku (záporná uvnitř). */
+function sdRoundRect(x, y, x0, y0, x1, y1, r) {
+  const cx = (x0 + x1) / 2; const cy = (y0 + y1) / 2;
+  const qx = Math.abs(x - cx) - ((x1 - x0) / 2 - r);
+  const qy = Math.abs(y - cy) - ((y1 - y0) / 2 - r);
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+}
+
+// Vrstvy odspodu nahoru v souřadnicích 0–108 (jako adaptivní ikona Androidu;
+// bezpečná zóna 21–87). Musí odpovídat icon.svg.
+const LAYERS = [
+  // ucho: středová čára zaobleného obdélníku (pravý okraj 70,5, y 50,5–67,5), tloušťka 5;
+  // levá část obdélníku je schovaná pod sklenicí
+  [WHITE, (x, y) => x >= 55 && Math.abs(sdRoundRect(x, y, 52, 50.5, 70.5, 67.5, 6)) <= 2.5],
+  // pivo ve sklenici
+  [BEER, (x, y) => sdRoundRect(x, y, 33, 42, 61, 78, 4) <= 0],
+  // odlesk na skle
+  [BEER_LIGHT, (x, y) => sdRoundRect(x, y, 38, 51, 41, 72, 1.5) <= 0],
+  // pěna: tři bubliny + pás přes okraj sklenice
+  [WHITE, (x, y) => Math.hypot(x - 37, y - 42) <= 6 || Math.hypot(x - 46, y - 38) <= 7
+    || Math.hypot(x - 55, y - 41) <= 6.5 || sdRoundRect(x, y, 31, 40, 63, 48, 3) <= 0],
+];
+
+function colorAt(x, y) {
+  let color = BG;
+  for (const [c, test] of LAYERS) if (test(x, y)) color = c;
+  return color;
 }
 
 function render(size, { scale = 1, rounded = false }) {
@@ -28,31 +48,27 @@ function render(size, { scale = 1, rounded = false }) {
   const radius = size * 0.22;
   for (let py = 0; py < size; py++) {
     for (let pxi = 0; pxi < size; pxi++) {
-      let fg = 0; let inside = 0;
+      const sum = [0, 0, 0]; let inside = 0;
       for (let sy = 0; sy < ss; sy++) {
         for (let sx = 0; sx < ss; sx++) {
           const fx = pxi + (sx + 0.5) / ss;
           const fy = py + (sy + 0.5) / ss;
-          let inBg = true;
           if (rounded) {
             const cx = Math.min(Math.max(fx, radius), size - radius);
             const cy = Math.min(Math.max(fy, radius), size - radius);
-            inBg = Math.hypot(fx - cx, fy - cy) <= radius;
+            if (Math.hypot(fx - cx, fy - cy) > radius) continue;
           }
-          if (!inBg) continue;
           inside++;
           // přepočet do 0–108 se zvětšením kolem středu
           const ux = 54 + ((fx / size) * 108 - 54) / scale;
           const uy = 54 + ((fy / size) * 108 - 54) / scale;
-          if (mugCoverage(ux, uy)) fg++;
+          const c = colorAt(ux, uy);
+          for (let k = 0; k < 3; k++) sum[k] += c[k];
         }
       }
-      const total = ss * ss;
-      const a = inside / total;
-      const t = inside ? fg / inside : 0;
       const i = (py * size + pxi) * 4;
-      for (let c = 0; c < 3; c++) px[i + c] = Math.round(BG[c] + (FG[c] - BG[c]) * t);
-      px[i + 3] = Math.round(a * 255);
+      for (let k = 0; k < 3; k++) px[i + k] = inside ? Math.round(sum[k] / inside) : 0;
+      px[i + 3] = Math.round((inside / (ss * ss)) * 255);
     }
   }
   return encodePng(size, px);

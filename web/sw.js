@@ -1,6 +1,6 @@
 // Service worker: aplikace se otevře i bez signálu (data z tabulky ale potřebují síť).
 // Při změně souborů aplikace zvyš VERSION, aby si telefony stáhly novou verzi.
-const VERSION = 'vladybufet-v4';
+const VERSION = 'vladybufet-v5';
 const SHELL = [
   './',
   'index.html',
