@@ -21,7 +21,18 @@
     <button id="back-btn" class="icon-btn" aria-label="Zpět" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
     </button>
-    <img id="appbar-logo" class="appbar-logo" src="icons/icon.svg" alt="" width="32" height="32">
+    <!-- Půllitr jako icons/icon.svg, ale bez hnědého pozadí, aby splynul s lištou i v tmavém motivu. -->
+    <svg id="appbar-logo" class="appbar-logo" viewBox="28 30 46 52" aria-hidden="true">
+      <path class="logo-foam" d="M58 50.5h6.5a6 6 0 0 1 6 6v5a6 6 0 0 1-6 6H58" fill="none" stroke-width="5"/>
+      <rect x="33" y="42" width="28" height="36" rx="4" fill="#ffb300"/>
+      <rect x="38" y="51" width="3" height="21" rx="1.5" fill="#ffe082"/>
+      <g class="logo-foam">
+        <circle cx="37" cy="42" r="6"/>
+        <circle cx="46" cy="38" r="7"/>
+        <circle cx="55" cy="41" r="6.5"/>
+        <rect x="31" y="40" width="32" height="8" rx="3"/>
+      </g>
+    </svg>
     <h1 id="appbar-title">VladyBufet</h1>
     <button id="settings-btn" class="icon-btn" aria-label="Nastavení">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
