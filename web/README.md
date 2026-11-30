@@ -49,8 +49,10 @@ Potřeba je **HTTPS** (bez něj nefunguje instalace na plochu ani service worker
   Source: GitHub Actions*). Adresa: `https://<uživatel>.github.io/<repozitář>/`.
 - **Firemní / vlastní webový server** – nahrát obsah `web/` do libovolné složky.
 
-Při změně souborů aplikace zvyš `VERSION` v `sw.js` (např. `vladybufet-v7`), aby si telefony
-stáhly novou verzi.
+Aktualizace: service worker při každém otevření aplikace ověří soubory na serveru, takže
+nová verze se projeví hned po nasazení – v telefonu stačí aplikaci úplně zavřít a znovu
+otevřít. `VERSION` v `sw.js` zvyš jen při změně samotného `sw.js` nebo seznamu `SHELL`.
+Ikona a název na ploše se mění jen novou instalací (na iPhonu odebrat a přidat znovu).
 
 ## Instalace do telefonu
 
