@@ -134,6 +134,43 @@ test('CountSync: při chybě se změna vrátí a ohlásí', async (t) => {
   assert.equal(sync.pendingFor(cellA), 0);
 });
 
+test('CountSync: expected se zachytí při prvním kliknutí, obnova dat ho nezmění', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const expectedLog = [];
+  const sync = new CountSync({
+    send: async (cell, delta, expected) => { expectedLog.push([delta, expected]); return expected + delta; },
+    onConfirmed: () => {}, onFailed: () => {},
+  });
+  sync.add(cellA, 1, 5);  // uživatel viděl 5
+  sync.add(cellA, 1, 9);  // mezitím obnova dat přinesla 9 – dávka pořád čeká 5
+  t.mock.timers.tick(500);
+  await sync.queue;
+  sync.add(cellB, 1);     // bez base se nekontroluje
+  t.mock.timers.tick(500);
+  await sync.queue;
+  assert.deepEqual(expectedLog, [[2, 5], [1, null]]);
+});
+
+test('CountSync: klik během odesílání čeká hodnotu po vlastní odesílané změně', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const expectedLog = [];
+  const sync = new CountSync({
+    send: async (cell, delta, expected) => { expectedLog.push(expected); await gate; return expected + delta; },
+    onConfirmed: () => {}, onFailed: () => {},
+  });
+  sync.add(cellA, 1, 0);
+  t.mock.timers.tick(500);
+  await Promise.resolve();
+  sync.add(cellA, 1, 0);  // server ještě nepotvrdil první +1, aplikace zná pořád 0
+  release();
+  t.mock.timers.tick(500);
+  await sync.queue;
+  await sync.queue;
+  assert.deepEqual(expectedLog, [0, 1]); // druhá dávka čeká 1, ne 0 → žádný falešný konflikt
+});
+
 test('CountSync: flushAll odešle hned', async () => {
   const { sync, log } = makeSync(async (_, d) => d);
   sync.add(cellA, 3);
@@ -174,7 +211,7 @@ test('loadState: převede odpověď a pošle action + token', async () => {
 
 test('addDelta: POST jako text/plain (bez CORS preflightu) s ověřovacími údaji', async () => {
   const fetch = fakeFetch(() => jsonResponse({ ok: true, value: 17 }));
-  const value = await addDelta(config, { sheetName: 'listopad 26', row: 2, itemName: 'Pivo', person: 'Kuba' }, 1, fetch);
+  const value = await addDelta(config, { sheetName: 'listopad 26', row: 2, itemName: 'Pivo', person: 'Kuba' }, 1, null, fetch);
   assert.equal(value, 17);
   const { url, init } = fetch.calls[0];
   assert.equal(init.method, 'POST');
@@ -183,6 +220,26 @@ test('addDelta: POST jako text/plain (bez CORS preflightu) s ověřovacími úda
   assert.deepEqual(JSON.parse(init.body), {
     action: 'add', sheetName: 'listopad 26', row: 2, item: 'Pivo', person: 'Kuba', delta: 1,
   });
+});
+
+test('addDelta: posílá expected a konflikt vrátí s aktuální hodnotou', async () => {
+  const cell = { sheetName: 'listopad 26', row: 3, itemName: 'Magnum', person: 'Kuba' };
+  let fetch = fakeFetch(() => jsonResponse({ ok: true, value: 5 }));
+  await addDelta(config, cell, 1, 4, fetch);
+  assert.equal(JSON.parse(fetch.calls[0].init.body).expected, 4);
+
+  fetch = fakeFetch(() => jsonResponse({ ok: true, value: 5 }));
+  await addDelta(config, cell, 1, null, fetch); // bez expected se nekontroluje
+  assert.equal('expected' in JSON.parse(fetch.calls[0].init.body), false);
+
+  fetch = fakeFetch(() => jsonResponse({ ok: false, error: { code: 'CONFLICT', message: 'x', value: 7 } }));
+  await assert.rejects(addDelta(config, cell, 1, 4, fetch), (e) => e.code === 'CONFLICT' && e.value === 7);
+});
+
+test('loadState: verze API backendu (starší backend = 1)', async () => {
+  const state = (extra) => fakeFetch(() => jsonResponse({ ok: true, sheetName: 's', people: [], items: [], ...extra }));
+  assert.equal((await loadState(config, state({ apiVersion: 2 }))).apiVersion, 2);
+  assert.equal((await loadState(config, state({}))).apiVersion, 1);
 });
 
 test('chyby: token, změněná tabulka, HTML, 404, offline', async () => {

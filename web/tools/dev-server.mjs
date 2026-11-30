@@ -39,19 +39,23 @@ async function handleMock(req, res, url) {
   if (delay) await new Promise((r) => setTimeout(r, delay));
   if (url.pathname === '/mock/result') return json(res, results.get(url.searchParams.get('id')) || {});
   if (url.searchParams.get('token') !== 'dev') return json(res, { ok: false, error: { code: 'UNAUTHORIZED', message: 'Neplatný token.' } });
-  if (req.method === 'GET') return json(res, { ok: true, ...mock });
+  if (req.method === 'GET') return json(res, { ok: true, ...mock, apiVersion: 2 });
   let body = '';
   for await (const chunk of req) body += chunk;
-  const { row, item, person, delta } = JSON.parse(body);
+  const { row, item, person, delta, expected } = JSON.parse(body);
   let result;
   const target = mock.items.find((it) => it.row === row);
   if (!target) result = { ok: false, error: { code: 'ITEM_NOT_FOUND', message: `Řádek ${row} není položka zboží.` } };
   else if (target.name !== item) result = { ok: false, error: { code: 'ITEM_MISMATCH', message: 'Tabulka se mezitím změnila, obnov data.' } };
   else if (!mock.people.includes(person)) result = { ok: false, error: { code: 'PERSON_NOT_FOUND', message: `Osoba „${person}“ v listu není.` } };
-  else {
+  else if (expected !== undefined && expected !== null && (target.counts[person] || 0) !== expected) {
+    const value = target.counts[person] || 0;
+    result = { ok: false, error: { code: 'CONFLICT', message: `Počet se mezitím změnil (teď ${value}), změna nebyla uložena.`, value } };
+    console.log(`mock: ${person} / ${item}: KONFLIKT (čeká ${expected}, je ${value})`);
+  } else {
     const value = Math.max(0, (target.counts[person] || 0) + delta);
     target.counts[person] = value;
-    result = { ok: true, sheetName: mock.sheetName, row, item, person, value };
+    result = { ok: true, apiVersion: 2, sheetName: mock.sheetName, row, item, person, value };
     console.log(`mock: ${person} / ${item}: ${delta > 0 ? '+' : ''}${delta} → ${value}`);
   }
   // Jako Apps Script: výsledek se vyzvedává GETem z jiné URL.

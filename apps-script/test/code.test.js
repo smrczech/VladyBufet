@@ -110,6 +110,16 @@ test('applyDelta: přičte, odečte a nikdy nejde pod 0', () => {
   assert.equal(gs.applyDelta(150, -500), 0);
 });
 
+test('checkExpected: zápis jen když počet v buňce odpovídá očekávání klienta', () => {
+  assert.equal(gs.checkExpected(16, 16), null);
+  assert.equal(gs.checkExpected('', 0), null); // prázdná buňka = 0
+  assert.equal(gs.checkExpected('3', 3), null);
+  assert.deepEqual(plain(gs.checkExpected(17, 16)), { value: 17 });
+  assert.deepEqual(plain(gs.checkExpected('', 2)), { value: 0 });
+  assert.equal(gs.checkExpected(17, null), null); // bez expected (Android) se nekontroluje
+  assert.equal(gs.checkExpected(17, undefined), null);
+});
+
 test('resolveTarget: ověří řádek zboží, název a osobu', () => {
   const parsed = gs.parseSheet(sampleSheet());
   assert.equal(gs.resolveTarget(parsed, 3, 'Kuba', 'Magnum').col, 3);

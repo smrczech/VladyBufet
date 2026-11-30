@@ -47,17 +47,37 @@ const st = {
   view: 'main',
 };
 
+/** Položka aktuálního listu, které se týká buňka (null, když se mezitím změnil list). */
+function itemForCell(cell) {
+  if (!st.sheet || st.sheet.sheetName !== cell.sheetName) return null;
+  return st.sheet.items.find((it) => it.row === cell.row && it.name === cell.itemName) || null;
+}
+
+/** Počet v buňce, jak ho aplikace naposledy dostala ze serveru (bez neodeslaných změn). */
+function serverCount(cell) {
+  const item = itemForCell(cell);
+  return item ? (item.counts[cell.person] || 0) : null;
+}
+
 const sync = new CountSync({
-  send: (cell, delta) => addDelta(st.config, cell, delta),
+  // expected = počet ze serveru, který uživatel viděl při kliknutí – server zapíše jen při shodě.
+  send: (cell, delta, expected) => addDelta(st.config, cell, delta, expected),
   onConfirmed: (cell, value) => {
-    const item = st.sheet?.sheetName === cell.sheetName
-      && st.sheet.items.find((it) => it.row === cell.row && it.name === cell.itemName);
+    const item = itemForCell(cell);
     if (item) item.counts[cell.person] = value;
   },
   onFailed: (cell, delta, error) => {
     const sign = delta > 0 ? `+${delta}` : `${delta}`;
+    if (error.code === 'CONFLICT') {
+      // Někdo jiný mezitím položku změnil: zobraz aktuální stav, změnu neopakuj.
+      const item = itemForCell(cell);
+      if (item) item.counts[cell.person] = error.value;
+      showSnackbar(`„${cell.itemName}“ u ${cell.person}: v tabulce je mezitím ${error.value} `
+        + `(změnil to někdo jiný). Tvoje změna ${sign} se neuložila – zkontroluj počet a případně klikni znovu.`, 'OK');
+      return;
+    }
     showSnackbar(`Nepodařilo se uložit ${sign} × ${cell.itemName}: ${error.message}`, 'Zkusit znovu',
-      () => sync.add(cell, delta));
+      () => sync.add(cell, delta, serverCount(cell)));
   },
   onChange: () => updateCounts(),
 });
@@ -229,7 +249,8 @@ function change(item, delta) {
   const effective = current + delta < 0 ? -current : delta;
   if (effective === 0) return;
   if (navigator.vibrate) navigator.vibrate(10);
-  sync.add(cellFor(item, person), effective);
+  const cell = cellFor(item, person);
+  sync.add(cell, effective, serverCount(cell));
 }
 
 function switchPerson(direction) {
@@ -510,9 +531,12 @@ cfg.test.addEventListener('click', async () => {
   cfg.result.hidden = true;
   try {
     const sheet = await loadState(formConfig());
+    const outdated = sheet.apiVersion < 2;
     cfg.result.textContent = `Spojení funguje – list „${sheet.sheetName}“, osob: ${sheet.people.length}, `
-      + `položek: ${sheet.items.length}.`;
-    cfg.result.className = 'cfg-result ok';
+      + `položek: ${sheet.items.length}.`
+      + (outdated ? ' Backend je ale starší verze: kontrola souběžných změn nefunguje – '
+        + 'požádej vlastníka tabulky o nasazení nového Code.gs.' : '');
+    cfg.result.className = outdated ? 'cfg-result fail' : 'cfg-result ok';
   } catch (error) {
     cfg.result.textContent = error.message;
     cfg.result.className = 'cfg-result fail';

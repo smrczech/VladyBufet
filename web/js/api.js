@@ -67,7 +67,9 @@ export function apiError(error) {
   const message = (error && error.message) || '';
   if (code === 'UNAUTHORIZED') return new BufetError('config', 'Neplatná konfigurace: neplatný token.', code);
   if (code === 'CONFIG') return new BufetError('config', `Neplatná konfigurace: ${message || 'backend není nastavený.'}`, code);
-  return new BufetError('server', message || 'Neznámá chyba serveru.', code || 'UNKNOWN');
+  const err = new BufetError('server', message || 'Neznámá chyba serveru.', code || 'UNKNOWN');
+  if (code === 'CONFLICT') err.value = Math.max(0, Math.round(Number(error.value) || 0)); // aktuální počet v tabulce
+  return err;
 }
 
 /** Převod odpovědi `state` na model aplikace (počty jen pro osoby z hlavičky, celá čísla ≥ 0). */
@@ -81,7 +83,8 @@ export function toSheet(json) {
     }
     return { row: Number(it.row), name: String(it.name), price: Number(it.price) || 0, counts };
   });
-  return { sheetName: String(json.sheetName || ''), people, items };
+  // apiVersion ≥ 2 = backend umí kontrolu souběžné změny (expected); starší ji nevrací
+  return { sheetName: String(json.sheetName || ''), people, items, apiVersion: Number(json.apiVersion) || 1 };
 }
 
 export async function loadState(config, fetchImpl = fetch) {
@@ -90,8 +93,12 @@ export async function loadState(config, fetchImpl = fetch) {
   return toSheet(json);
 }
 
-/** Přičte delta k buňce, vrátí novou hodnotu ze serveru. */
-export async function addDelta(config, cell, delta, fetchImpl = fetch) {
+/**
+ * Přičte delta k buňce, vrátí novou hodnotu ze serveru.
+ * `expected` = počet, který klient v buňce čeká; když se v tabulce mezitím změnil,
+ * server nic nezapíše a vyhodí chybu s kódem CONFLICT (err.value = aktuální počet).
+ */
+export async function addDelta(config, cell, delta, expected = null, fetchImpl = fetch) {
   const { url, token } = validateConfig(config);
   const body = {
     action: 'add',
@@ -101,6 +108,7 @@ export async function addDelta(config, cell, delta, fetchImpl = fetch) {
     person: cell.person,
     delta,
   };
+  if (Number.isFinite(expected)) body.expected = expected;
   // text/plain = „jednoduchý“ CORS požadavek bez preflightu (Apps Script OPTIONS neumí).
   const json = await request(fetchImpl, withParams(url, { token }), {
     method: 'POST',

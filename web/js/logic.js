@@ -74,6 +74,9 @@ export function cellKey(cell) {
  * - požadavky jdou sekvenčně (fronta), nic se neztratí,
  * - po odpovědi onConfirmed(cell, hodnotaZeServeru), při chybě onFailed(cell, delta, chyba)
  *   a změna se z pending odečte (vrátí se).
+ * - add(cell, delta, base): `base` = počet ze serveru, který uživatel viděl v okamžiku
+ *   kliknutí. Pro dávku se zachytí při prvním kliknutí (+ vlastní ještě odesílané změny)
+ *   a pošle se jako `expected` – obnova dat na pozadí ho už nezmění.
  */
 export class CountSync {
   constructor({ send, onConfirmed, onFailed, onChange = () => {}, debounceMs = DEBOUNCE_MS }) {
@@ -86,6 +89,7 @@ export class CountSync {
     this.unsent = new Map(); // key → delta
     this.cells = new Map(); // key → cell
     this.timers = new Map(); // key → timeout id
+    this.expected = new Map(); // key → očekávaný počet na serveru pro neodeslanou dávku
     this.queue = Promise.resolve();
   }
 
@@ -97,10 +101,15 @@ export class CountSync {
     return this.pending.size > 0;
   }
 
-  add(cell, delta) {
+  add(cell, delta, base = null) {
     if (!delta) return;
     const key = cellKey(cell);
     this.cells.set(key, cell);
+    if (Number.isFinite(base) && !this.expected.has(key)) {
+      // Na serveru bude po vlastních ještě odesílaných dávkách: base + (pending − neodeslané).
+      const inFlight = (this.pending.get(key) || 0) - (this.unsent.get(key) || 0);
+      this.expected.set(key, base + inFlight);
+    }
     this._adjust(key, delta);
     this.unsent.set(key, (this.unsent.get(key) || 0) + delta);
     clearTimeout(this.timers.get(key));
@@ -128,11 +137,13 @@ export class CountSync {
 
   async _flush(key) {
     const delta = this.unsent.get(key) || 0;
+    const expected = this.expected.has(key) ? this.expected.get(key) : null;
     this.unsent.delete(key);
+    this.expected.delete(key);
     if (delta === 0) return;
     const cell = this.cells.get(key);
     try {
-      const value = await this.send(cell, delta);
+      const value = await this.send(cell, delta, expected);
       this.onConfirmed(cell, value);
     } catch (error) {
       this.onFailed(cell, delta, error);

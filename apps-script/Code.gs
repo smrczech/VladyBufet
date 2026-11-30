@@ -4,12 +4,14 @@
  * Endpointy (vše vrací JSON, HTTP status je vždy 200 – chybu nese pole `ok`):
  *
  *   GET  ?action=state&token=…
- *     → { ok: true, sheetName, people: [..], items: [{ row, name, price, counts: {jméno: počet} }], totals: {jméno: Kč} }
+ *     → { ok: true, apiVersion, sheetName, people: [..], items: [{ row, name, price, counts: {jméno: počet} }], totals: {jméno: Kč} }
  *
- *   POST ?token=…   tělo: { action: "add", sheetName, row, item, person, delta }
- *     → { ok: true, sheetName, row, item, person, value }
+ *   POST ?token=…   tělo: { action: "add", sheetName, row, item, person, delta, expected? }
+ *     → { ok: true, apiVersion, sheetName, row, item, person, value }
+ *     `expected` (nepovinné) = počet, který klient v buňce čeká; když v tabulce je jiný,
+ *     nic se nezapíše a vrátí se chyba CONFLICT s aktuální hodnotou (error.value).
  *
- *   Chyba → { ok: false, error: { code, message } }
+ *   Chyba → { ok: false, error: { code, message, value? } }
  *
  * Token je uložený ve Script Properties pod klíčem TOKEN (viz README.md).
  */
@@ -19,6 +21,7 @@ var MONTHS = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen',
 
 var SHEET_NAME_RE = /^(leden|únor|březen|duben|květen|červen|červenec|srpen|září|říjen|listopad|prosinec) (\d{2})$/;
 
+var API_VERSION = 2; // 2 = podpora `expected` (kontrola souběžné změny)
 var MAX_ABS_DELTA = 100000;
 var LOCK_TIMEOUT_MS = 10000;
 
@@ -60,6 +63,7 @@ function getState_() {
   var values = ss.getSheetByName(sheetName).getDataRange().getValues();
   var parsed = parseSheet(values);
   return {
+    apiVersion: API_VERSION,
     sheetName: sheetName,
     people: parsed.people.map(function (p) { return p.name; }),
     items: parsed.items.map(function (it) {
@@ -75,12 +79,16 @@ function addDelta_(body) {
   var person = String(body.person || '');
   var delta = Number(body.delta);
   var itemName = body.item === undefined || body.item === null ? null : String(body.item);
+  var expected = body.expected === undefined || body.expected === null ? null : Number(body.expected);
 
   if (!sheetName) throw apiError_('BAD_REQUEST', 'Chybí sheetName.');
   if (!isInteger_(row) || row < 2) throw apiError_('BAD_REQUEST', 'Neplatný řádek.');
   if (!person) throw apiError_('BAD_REQUEST', 'Chybí person.');
   if (!isInteger_(delta) || delta === 0 || Math.abs(delta) > MAX_ABS_DELTA) {
     throw apiError_('BAD_REQUEST', 'Neplatná změna (delta).');
+  }
+  if (expected !== null && (!isFinite(expected) || expected < 0)) {
+    throw apiError_('BAD_REQUEST', 'Neplatná očekávaná hodnota (expected).');
   }
 
   var lock = LockService.getScriptLock();
@@ -95,6 +103,11 @@ function addDelta_(body) {
     var target = resolveTarget(parsed, row, person, itemName);
 
     var current = values[row - 1][target.col];
+    var conflict = checkExpected(current, expected);
+    if (conflict) {
+      throw apiError_('CONFLICT', 'Počet se mezitím změnil (teď ' + conflict.value + '), změna nebyla uložena.',
+        { value: conflict.value });
+    }
     var next = applyDelta(current, delta);
     var cell = sheet.getRange(row, target.col + 1);
     if (next === 0) {
@@ -103,7 +116,7 @@ function addDelta_(body) {
       cell.setValue(next);
     }
     SpreadsheetApp.flush();
-    return { sheetName: sheetName, row: row, item: target.item.name, person: person, value: next };
+    return { apiVersion: API_VERSION, sheetName: sheetName, row: row, item: target.item.name, person: person, value: next };
   } finally {
     lock.releaseLock();
   }
@@ -165,6 +178,16 @@ function toPrice(value) {
   if (s === '') return null;
   var n = Number(s);
   return isFinite(n) ? n : null;
+}
+
+/**
+ * Kontrola souběžné změny: klient poslal `expected` = počet, který v buňce čeká.
+ * Vrací null (v pořádku / kontrola nevyžádána) nebo { value: skutečný počet }.
+ */
+function checkExpected(current, expected) {
+  if (expected === null || expected === undefined) return null;
+  var actual = toCount(current);
+  return actual === Number(expected) ? null : { value: actual };
 }
 
 /** Nová hodnota buňky: aktuální + delta, nikdy pod 0. */
@@ -251,9 +274,10 @@ function resolveTarget(parsed, row, personName, itemName) {
 // Pomocné
 // ---------------------------------------------------------------------------
 
-function apiError_(code, message) {
+function apiError_(code, message, extra) {
   var err = new Error(message);
   err.apiCode = code;
+  err.extra = extra || null;
   return err;
 }
 
@@ -282,10 +306,13 @@ function handle_(fn) {
     result = fn();
     result.ok = true;
   } catch (err) {
-    result = {
-      ok: false,
-      error: { code: err.apiCode || 'INTERNAL', message: String(err.message || err) }
-    };
+    var error = { code: err.apiCode || 'INTERNAL', message: String(err.message || err) };
+    if (err.extra) {
+      for (var key in err.extra) {
+        if (Object.prototype.hasOwnProperty.call(err.extra, key)) error[key] = err.extra[key];
+      }
+    }
+    result = { ok: false, error: error };
   }
   return ContentService.createTextOutput(JSON.stringify(result))
     .setMimeType(ContentService.MimeType.JSON);

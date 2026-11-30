@@ -43,6 +43,7 @@ když žádný název nevyhovuje, první list zleva.
 ```json
 {
   "ok": true,
+  "apiVersion": 2,
   "sheetName": "listopad 26",
   "people": ["PeťaPie", "Kuba", "Staňa"],
   "items": [
@@ -58,26 +59,32 @@ když žádný název nevyhovuje, první list zleva.
 - `row` – číslo řádku v tabulce (od 1), používá se při zápisu.
 - `counts` – počet kusů pro každou osobu (prázdná buňka = 0).
 - `totals` – Σ cena × počet (aplikace si součet počítá i sama).
+- `apiVersion` – verze API backendu; `2` = umí kontrolu souběžné změny (`expected`).
+  Starší backend pole nevrací.
 
 ### `POST ?token=…` (tělo JSON)
 
 ```json
-{ "action": "add", "sheetName": "listopad 26", "row": 3, "item": "Magnum", "person": "Kuba", "delta": 1 }
+{ "action": "add", "sheetName": "listopad 26", "row": 3, "item": "Magnum", "person": "Kuba", "delta": 1, "expected": 0 }
 ```
 
 Odpověď:
 
 ```json
-{ "ok": true, "sheetName": "listopad 26", "row": 3, "item": "Magnum", "person": "Kuba", "value": 1 }
+{ "ok": true, "apiVersion": 2, "sheetName": "listopad 26", "row": 3, "item": "Magnum", "person": "Kuba", "value": 1 }
 ```
 
 - `delta` – celé číslo ≠ 0 (typicky +1 / −1, u kasičky libovolná částka).
 - `item` – název zboží; server ověří, že na řádku `row` je pořád stejná položka
   (kdyby někdo mezitím vložil řádek, vrátí `ITEM_MISMATCH` a nic nezapíše).
+- `expected` – *nepovinné*: počet, který klient v buňce čeká (co naposledy viděl).
+  Když je v tabulce jiný (mezitím ho změnil někdo jiný), server nic nezapíše a vrátí
+  chybu `CONFLICT` s aktuálním počtem v `error.value`. Bez `expected` se nekontroluje
+  (tak to posílá Android aplikace).
 - `value` – nová hodnota buňky po změně (zahrnuje i souběžné změny ostatních).
 
 Server změnu provádí atomicky pod `LockService.getScriptLock()`: přečte aktuální
-hodnotu, přičte `delta` a zapíše. Výsledek nikdy neklesne pod 0; když vyjde 0,
+hodnotu, porovná ji s `expected` (pokud přišlo), přičte `delta` a zapíše. Výsledek nikdy neklesne pod 0; když vyjde 0,
 buňka se vyprázdní. Řádky `celkem:`, `zaplaceno`, `potvrzeno` a sloupec
 `suma položek` se nikdy nemění.
 
@@ -85,6 +92,7 @@ buňka se vyprázdní. Řádky `celkem:`, `zaplaceno`, `potvrzeno` a sloupec
 
 ```json
 { "ok": false, "error": { "code": "UNAUTHORIZED", "message": "Neplatný token." } }
+{ "ok": false, "error": { "code": "CONFLICT", "message": "Počet se mezitím změnil (teď 2), změna nebyla uložena.", "value": 2 } }
 ```
 
 | code | význam |
@@ -97,6 +105,7 @@ buňka se vyprázdní. Řádky `celkem:`, `zaplaceno`, `potvrzeno` a sloupec
 | `ITEM_NOT_FOUND` | `row` není řádek zboží |
 | `ITEM_MISMATCH` | na řádku je jiné zboží, než klient čekal |
 | `PERSON_NOT_FOUND` | osoba není v hlavičce listu |
+| `CONFLICT` | počet v buňce se liší od `expected` – nic se nezapsalo, aktuální počet v `value` |
 | `BUSY` | nepodařilo se získat zámek do 10 s |
 | `INTERNAL` | jiná chyba |
 
