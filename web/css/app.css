@@ -80,6 +80,15 @@ svg { width: 24px; height: 24px; fill: currentColor; }
   color: var(--on-primary);
 }
 
+.appbar-logo {
+  display: block;
+  width: 32px;
+  height: 32px;
+  margin-left: 6px;
+  flex: none;
+}
+.appbar-logo[hidden] { display: none; }
+
 .appbar h1 {
   flex: 1;
   margin: 0 8px;

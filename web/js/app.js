@@ -94,7 +94,7 @@ const ui = {
   main: $('main'), status: $('status'), page: $('page'), items: $('items'),
   personName: $('person-name'), personTotal: $('person-total'), sheetName: $('sheet-name'),
   fav: $('fav-btn'), prev: $('prev-btn'), next: $('next-btn'),
-  settings: $('settings'), settingsBtn: $('settings-btn'), back: $('back-btn'), title: $('appbar-title'),
+  settings: $('settings'), settingsBtn: $('settings-btn'), back: $('back-btn'), logo: $('appbar-logo'), title: $('appbar-title'),
   ptr: $('ptr'),
 };
 
@@ -159,6 +159,7 @@ function render() {
   ui.main.hidden = inSettings;
   ui.settings.hidden = !inSettings;
   ui.back.hidden = !inSettings;
+  ui.logo.hidden = inSettings;
   ui.settingsBtn.hidden = inSettings;
   ui.title.textContent = inSettings ? 'Nastavení' : 'VladyBufet';
   if (inSettings) return;
