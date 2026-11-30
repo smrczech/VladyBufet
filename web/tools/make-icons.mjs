@@ -107,8 +107,10 @@ function encodePng(size, rgba) {
 }
 
 const icons = {
-  'icon-192.png': render(192, { scale: 1.35, rounded: true }),
-  'icon-512.png': render(512, { scale: 1.35, rounded: true }),
+  // Bez zaoblení: Chrome je ukazuje na splash obrazovce na hnědém background_color
+  // z manifestu – plné hnědé pozadí s ním splyne a viditelný zůstane jen půllitr.
+  'icon-192.png': render(192, { scale: 1.35 }),
+  'icon-512.png': render(512, { scale: 1.35 }),
   'icon-maskable-512.png': render(512, { scale: 1 }), // plné pozadí, motiv v bezpečné zóně
   'apple-touch-icon.png': render(180, { scale: 1.35 }), // iOS si rohy zaobluje sám
 };
