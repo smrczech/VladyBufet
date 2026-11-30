@@ -49,9 +49,9 @@ Potřeba je **HTTPS** (bez něj nefunguje instalace na plochu ani service worker
   Source: GitHub Actions*). Adresa: `https://<uživatel>.github.io/<repozitář>/`.
 - **Firemní / vlastní webový server** – nahrát obsah `web/` do libovolné složky.
 
-Aktualizace: service worker při každém otevření aplikace ověří soubory na serveru, takže
-nová verze se projeví hned po nasazení – v telefonu stačí aplikaci úplně zavřít a znovu
-otevřít. `VERSION` v `sw.js` zvyš jen při změně samotného `sw.js` nebo seznamu `SHELL`.
+Aktualizace: nová verze se v telefonu projeví do ~10 minut po nasazení (tak dlouho si
+prohlížeč drží soubory z GitHub Pages v cache) – pak stačí aplikaci úplně zavřít a znovu
+otevřít. `VERSION` v `sw.js` zvyš při změně samotného `sw.js` nebo seznamu `SHELL`.
 Ikona a název na ploše se mění jen novou instalací (na iPhonu odebrat a přidat znovu).
 
 ## Instalace do telefonu

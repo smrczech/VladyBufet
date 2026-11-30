@@ -1,7 +1,7 @@
 // Service worker: aplikace se otevře i bez signálu (data z tabulky ale potřebují síť).
-// Soubory aplikace se při každém otevření ověří na serveru, takže nová verze se projeví
-// hned po nasazení. VERSION stačí zvýšit při změně tohoto souboru nebo seznamu SHELL.
-const VERSION = 'vladybufet-v7';
+// Nová verze se projeví do ~10 minut po nasazení (tak dlouho drží GitHub Pages soubory
+// v HTTP cache prohlížeče). VERSION zvyš při změně tohoto souboru nebo seznamu SHELL.
+const VERSION = 'vladybufet-v8';
 const SHELL = [
   './',
   'index.html',
@@ -20,7 +20,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
       // config.js nemusí existovat – chybějící soubor instalaci nezastaví
-      .then((cache) => Promise.all(SHELL.map((url) => cache.add(fresh(url)).catch(() => {}))))
+      .then((cache) => Promise.all(SHELL.map((url) => cache.add(url).catch(() => {}))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -33,16 +33,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/**
- * Požadavek, který obejde HTTP cache prohlížeče (GitHub Pages ji nastavuje na 10 min):
- * server odpoví 304 „beze změny“, nebo pošle novou verzi. Navigační požadavek nejde
- * zkopírovat s jinými volbami (TypeError), proto se staví znovu z URL.
- */
-function fresh(url) {
-  return new Request(url, { cache: 'no-cache', credentials: 'same-origin' });
-}
-
-// Soubory aplikace: nejdřív síť (aby se aktualizace projevily hned), bez sítě cache.
+// Soubory aplikace: nejdřív síť (přes HTTP cache prohlížeče), bez sítě cache service workeru.
 // Požadavky na backend (jiná doména) service worker neřeší.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -50,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   // Jen soubory aplikace – nikdy odpovědi backendu (mají query parametry s tokenem).
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.search) return;
   event.respondWith(
-    fetch(fresh(request.url))
+    fetch(request)
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
