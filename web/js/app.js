@@ -72,12 +72,19 @@ const sync = new CountSync({
       // Někdo jiný mezitím položku změnil: zobraz aktuální stav, změnu neopakuj.
       const item = itemForCell(cell);
       if (item) item.counts[cell.person] = error.value;
-      showSnackbar(`„${cell.itemName}“ u ${cell.person}: v tabulce je mezitím ${error.value} `
-        + `(změnil to někdo jiný). Tvoje změna ${sign} se neuložila – zkontroluj počet a případně klikni znovu.`, 'OK');
+      showError({
+        title: 'Změna se neuložila',
+        message: `„${cell.itemName}“ u ${cell.person}: v tabulce je mezitím ${error.value} `
+          + `(změnil to někdo jiný). Tvoje změna ${sign} se neuložila – zkontroluj počet a případně klikni znovu.`,
+      });
       return;
     }
-    showSnackbar(`Nepodařilo se uložit ${sign} × ${cell.itemName}: ${error.message}`, 'Zkusit znovu',
-      () => sync.add(cell, delta, serverCount(cell)));
+    showError({
+      title: 'Nepodařilo se uložit',
+      message: `${sign} × „${cell.itemName}“ u ${cell.person}: ${error.message}`,
+      actionLabel: 'Zkusit znovu',
+      onAction: () => sync.add(cell, delta, serverCount(cell)),
+    });
   },
   onChange: () => updateCounts(),
 });
@@ -119,7 +126,9 @@ async function refresh() {
     st.orders = new Map(sheet.people.map((p) => [p, orderFor(p)]));
   } catch (error) {
     const err = error instanceof BufetError ? error : new BufetError('server', String(error?.message || error));
-    if (st.sheet) showSnackbar(err.message, 'Zkusit znovu', refresh);
+    if (st.sheet) {
+      showError({ title: 'Nepodařilo se načíst data', message: err.message, actionLabel: 'Zkusit znovu', onAction: refresh });
+    }
     else st.error = err;
   } finally {
     st.loading = false;
@@ -474,26 +483,54 @@ amount.form.addEventListener('submit', (e) => {
 });
 
 // ---------------------------------------------------------------------------
-// Snackbar
+// Chybová hláška: modální okno uprostřed, zavírá se jen křížkem (nebo akcí)
 // ---------------------------------------------------------------------------
 
-const snack = { root: $('snackbar'), text: $('snackbar-text'), action: $('snackbar-action'), queue: [], timer: null };
+const errBox = {
+  dialog: $('error-dialog'), title: $('error-title'), text: $('error-text'),
+  actions: $('error-actions'), action: $('error-action'), close: $('error-close'),
+  queue: [], current: null, closing: false,
+};
 
-function showSnackbar(message, actionLabel, onAction) {
-  snack.queue.push({ message, actionLabel, onAction });
-  if (snack.root.hidden) nextSnackbar();
+/** Zobrazí chybu; další chyby čekají ve frontě, stejná hláška se nezdvojí. */
+function showError({ title, message, actionLabel = null, onAction = null }) {
+  const same = (e) => e && e.title === title && e.message === message;
+  if (same(errBox.current) || errBox.queue.some(same)) return;
+  errBox.queue.push({ title, message, actionLabel, onAction });
+  if (!errBox.current) nextError();
 }
 
-function nextSnackbar() {
-  clearTimeout(snack.timer);
-  const next = snack.queue.shift();
-  if (!next) { snack.root.hidden = true; return; }
-  snack.text.textContent = next.message;
-  snack.action.textContent = next.actionLabel || 'OK';
-  snack.action.onclick = () => { nextSnackbar(); next.onAction?.(); };
-  snack.root.hidden = false;
-  snack.timer = setTimeout(nextSnackbar, 7000);
+function nextError() {
+  const next = errBox.queue.shift() || null;
+  errBox.current = next;
+  if (!next) {
+    if (errBox.dialog.open) {
+      errBox.closing = true;
+      errBox.dialog.close();
+      errBox.closing = false;
+    }
+    return;
+  }
+  errBox.title.textContent = next.title;
+  errBox.text.textContent = next.message;
+  errBox.actions.hidden = !next.actionLabel;
+  errBox.action.textContent = next.actionLabel || '';
+  if (!errBox.dialog.open) errBox.dialog.showModal();
+  errBox.close.focus();
 }
+
+errBox.close.addEventListener('click', () => nextError());
+errBox.action.addEventListener('click', () => {
+  const { onAction } = errBox.current || {};
+  nextError();
+  onAction?.();
+});
+// Esc ani klik mimo okno hlášku nezavřou – jen křížek. Prohlížeč může zavření přes Esc
+// vynutit (bez předchozího kliknutí do stránky), proto ji v tom případě hned otevře znovu.
+errBox.dialog.addEventListener('cancel', (e) => e.preventDefault());
+errBox.dialog.addEventListener('close', () => {
+  if (!errBox.closing && errBox.current) errBox.dialog.showModal();
+});
 
 // ---------------------------------------------------------------------------
 // Nastavení
@@ -572,7 +609,7 @@ ui.settingsBtn.addEventListener('click', openSettings);
 ui.back.addEventListener('click', closeSettings);
 
 document.addEventListener('keydown', (e) => {
-  if (st.view !== 'main' || amount.dialog.open || e.target.closest?.('input')) return;
+  if (st.view !== 'main' || amount.dialog.open || errBox.dialog.open || e.target.closest?.('input')) return;
   if (e.key === 'ArrowLeft') slide(-1);
   if (e.key === 'ArrowRight') slide(1);
 });

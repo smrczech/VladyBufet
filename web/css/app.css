@@ -14,9 +14,9 @@
   --success: #2e7d32;
   --outline: #d6c8c1;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.06);
-  --snackbar-bg: #2f2724;
-  --snackbar-text: #f4ece8;
-  --snackbar-action: #ffcc80;
+  --error-strong: #c62828;
+  --error-soft: #fdecea;
+  --on-error: #ffffff;
   --radius: 14px;
 }
 
@@ -36,9 +36,9 @@
     --success: #a5d6a7;
     --outline: #4d403a;
     --shadow: none;
-    --snackbar-bg: #efe5e0;
-    --snackbar-text: #2f2724;
-    --snackbar-action: #8d4f00;
+    --error-strong: #ef5350;
+    --error-soft: #3d1b19;
+    --on-error: #ffffff;
   }
 }
 
@@ -362,34 +362,58 @@ main, .settings {
 .cfg-result.ok { color: var(--success); }
 .cfg-result.fail { color: var(--error); }
 
-/* ---------- snackbar ---------- */
+/* ---------- chybová hláška ---------- */
 
-.snackbar {
-  position: fixed;
-  left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 16px);
-  transform: translateX(-50%);
-  z-index: 20;
-  width: min(600px, calc(100% - 24px));
+.dialog.error-dialog {
+  padding: 0;
+  overflow: hidden;
+  width: min(420px, calc(100% - 32px));
+  border: 2px solid var(--error-strong);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+}
+.dialog.error-dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+
+.error-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 8px 12px 16px;
-  border-radius: 10px;
-  background: var(--snackbar-bg);
-  color: var(--snackbar-text);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+  padding: 10px 6px 10px 16px;
+  background: var(--error-soft);
+  color: var(--error-strong);
 }
-.snackbar span { flex: 1; }
-.snackbar-action {
-  border: 0;
-  background: transparent;
-  color: var(--snackbar-action);
-  font-weight: 600;
-  padding: 8px 10px;
-  cursor: pointer;
-  white-space: nowrap;
+.error-head h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
 }
+.error-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--error-strong);
+  color: var(--on-error);
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.error-close { color: var(--error-strong); flex: none; }
+
+.error-text {
+  margin: 0;
+  padding: 16px 18px 18px;
+  font-size: 1rem;
+}
+
+.error-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 16px 16px;
+}
+.error-btn { background: var(--error-strong); color: var(--on-error); }
 
 /* ---------- dialog ---------- */
 
