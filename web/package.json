@@ -1,0 +1,11 @@
+{
+  "name": "vladybufet-web",
+  "private": true,
+  "type": "module",
+  "description": "Webová verze aplikace VladyBufet (PWA) – statické soubory bez build kroku.",
+  "scripts": {
+    "test": "node --test",
+    "dev": "node tools/dev-server.mjs",
+    "icons": "node tools/make-icons.mjs"
+  }
+}

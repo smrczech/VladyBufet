@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+apps-script/node_modules/
+web/node_modules/
+# lokální nastavení Claude Code (dev server pro náhled)
+.claude/
+# zadání obsahuje odkaz na tabulku s právem úprav pro kohokoli – nepublikovat
+zadani-bufet-app.md

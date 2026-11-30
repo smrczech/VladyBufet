@@ -1,0 +1,137 @@
+// Čistá logika bez DOM – sdílená UI a testy (test/logic.test.mjs).
+
+export const DEBOUNCE_MS = 500;
+
+/**
+ * Pořadí položek pro osobu: nejdřív položky s počtem > 0 sestupně podle počtu
+ * (při shodě v pořadí tabulky), pak ostatní v pořadí tabulky. Vrací čísla řádků.
+ */
+export function orderItems(items, count) {
+  const used = items.filter((it) => count(it) > 0);
+  const unused = items.filter((it) => count(it) <= 0);
+  used.sort((a, b) => count(b) - count(a)); // Array.sort je stabilní
+  return [...used, ...unused].map((it) => it.row);
+}
+
+/** Seřadí položky podle uloženého pořadí řádků; položky mimo pořadí dá na konec. */
+export function applyOrder(items, order) {
+  if (!order || order.length === 0) return items;
+  const byRow = new Map(items.map((it) => [it.row, it]));
+  const ordered = order.map((row) => byRow.get(row)).filter(Boolean);
+  const rest = items.filter((it) => !order.includes(it.row));
+  return [...ordered, ...rest];
+}
+
+/** Σ cena × počet. */
+export function totalPrice(items, count) {
+  return items.reduce((sum, it) => sum + it.price * count(it), 0);
+}
+
+/** Osoba po startu: oblíbená, pokud v listu je, jinak první. */
+export function initialPerson(people, favorite) {
+  if (favorite && people.includes(favorite)) return favorite;
+  return people.length > 0 ? people[0] : null;
+}
+
+/** 320 → „320 Kč“, 1250 → „1 250 Kč“, 12.5 → „12,50 Kč“ (mezery nezlomitelné). */
+export function formatKc(value) {
+  const cents = Math.round(value * 100);
+  const digits = cents % 100 === 0 ? 0 : 2;
+  const number = new Intl.NumberFormat('cs-CZ', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(cents / 100);
+  return `${number} Kč`;
+}
+
+/** „Výběr z kasičky“ – cena 1 Kč, počet = částka. */
+export function isPiggyBank(item) {
+  return item.price === 1;
+}
+
+/** Klíč buňky tabulky. */
+export function cellKey(cell) {
+  return JSON.stringify([cell.sheetName, cell.row, cell.itemName, cell.person]);
+}
+
+/**
+ * Odesílání změn počtů s optimistickou aktualizací.
+ * - add() hned změní pending (UI ukazuje počet ze serveru + pending),
+ * - kliky na stejnou buňku se během debounceMs sečtou do jedné delty,
+ * - požadavky jdou sekvenčně (fronta), nic se neztratí,
+ * - po odpovědi onConfirmed(cell, hodnotaZeServeru), při chybě onFailed(cell, delta, chyba)
+ *   a změna se z pending odečte (vrátí se).
+ */
+export class CountSync {
+  constructor({ send, onConfirmed, onFailed, onChange = () => {}, debounceMs = DEBOUNCE_MS }) {
+    this.send = send;
+    this.onConfirmed = onConfirmed;
+    this.onFailed = onFailed;
+    this.onChange = onChange;
+    this.debounceMs = debounceMs;
+    this.pending = new Map(); // key → delta (neodeslané + odesílané)
+    this.unsent = new Map(); // key → delta
+    this.cells = new Map(); // key → cell
+    this.timers = new Map(); // key → timeout id
+    this.queue = Promise.resolve();
+  }
+
+  pendingFor(cell) {
+    return this.pending.get(cellKey(cell)) || 0;
+  }
+
+  get hasPending() {
+    return this.pending.size > 0;
+  }
+
+  add(cell, delta) {
+    if (!delta) return;
+    const key = cellKey(cell);
+    this.cells.set(key, cell);
+    this._adjust(key, delta);
+    this.unsent.set(key, (this.unsent.get(key) || 0) + delta);
+    clearTimeout(this.timers.get(key));
+    this.timers.set(key, setTimeout(() => {
+      this.timers.delete(key);
+      this._enqueue(key);
+    }, this.debounceMs));
+    this.onChange();
+  }
+
+  /** Okamžitě odešle čekající změny (např. při odchodu z aplikace). Vrací promise fronty. */
+  flushAll() {
+    for (const [key, timer] of this.timers) {
+      clearTimeout(timer);
+      this._enqueue(key);
+    }
+    this.timers.clear();
+    return this.queue;
+  }
+
+  _enqueue(key) {
+    this.queue = this.queue.then(() => this._flush(key));
+    return this.queue;
+  }
+
+  async _flush(key) {
+    const delta = this.unsent.get(key) || 0;
+    this.unsent.delete(key);
+    if (delta === 0) return;
+    const cell = this.cells.get(key);
+    try {
+      const value = await this.send(cell, delta);
+      this.onConfirmed(cell, value);
+    } catch (error) {
+      this.onFailed(cell, delta, error);
+    } finally {
+      this._adjust(key, -delta);
+      this.onChange();
+    }
+  }
+
+  _adjust(key, delta) {
+    const next = (this.pending.get(key) || 0) + delta;
+    if (next === 0) this.pending.delete(key);
+    else this.pending.set(key, next);
+  }
+}

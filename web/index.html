@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>VladyBufet</title>
+  <meta name="description" content="Zapisování odebraného zboží z bufetu do sdílené tabulky.">
+  <meta name="theme-color" content="#6d4c41">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="VladyBufet">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="appbar">
+    <button id="back-btn" class="icon-btn" aria-label="Zpět" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+    </button>
+    <h1 id="appbar-title">VladyBufet</h1>
+    <button id="settings-btn" class="icon-btn" aria-label="Nastavení">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+    </button>
+  </header>
+
+  <div id="ptr" class="ptr" aria-hidden="true"><div class="ptr-circle"><div class="spinner"></div></div></div>
+
+  <main id="main">
+    <section id="status" class="status" hidden></section>
+
+    <section id="page" class="page" hidden>
+      <div class="person-header">
+        <button id="prev-btn" class="icon-btn" aria-label="Předchozí osoba">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 16.59 10.83 12l4.58-4.59L14 6l-6 6 6 6z"/></svg>
+        </button>
+        <div class="person-name-wrap">
+          <h2 id="person-name" class="person-name"></h2>
+          <button id="fav-btn" class="icon-btn fav-btn" aria-pressed="false">
+            <svg class="star-filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+            <svg class="star-outline" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/></svg>
+          </button>
+        </div>
+        <button id="next-btn" class="icon-btn" aria-label="Další osoba">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></svg>
+        </button>
+      </div>
+      <p id="person-total" class="person-total"></p>
+      <p id="sheet-name" class="sheet-name"></p>
+      <ul id="items" class="items"></ul>
+    </section>
+  </main>
+
+  <section id="settings" class="settings" hidden>
+    <form id="settings-form" novalidate>
+      <label class="field">
+        <span>URL Apps Script Web App</span>
+        <input id="cfg-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="https://script.google.com/macros/s/…/exec">
+      </label>
+      <label class="field">
+        <span>Token</span>
+        <input id="cfg-token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <div class="row">
+        <button type="button" id="cfg-test" class="btn btn-outline">Otestovat spojení</button>
+        <div id="cfg-spinner" class="spinner small" hidden></div>
+      </div>
+      <p id="cfg-result" class="cfg-result" hidden></p>
+      <button type="submit" class="btn btn-filled btn-block">Uložit</button>
+    </form>
+  </section>
+
+  <div id="snackbar" class="snackbar" role="status" aria-live="polite" hidden>
+    <span id="snackbar-text"></span>
+    <button id="snackbar-action" class="snackbar-action" type="button"></button>
+  </div>
+
+  <dialog id="amount-dialog" class="dialog">
+    <form method="dialog" id="amount-form">
+      <h3>Zadat částku</h3>
+      <p id="amount-item" class="dialog-item"></p>
+      <p id="amount-current" class="dialog-current"></p>
+      <label class="field">
+        <span>Částka v Kč</span>
+        <input id="amount-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
+      </label>
+      <div class="dialog-actions">
+        <button type="button" id="amount-cancel" class="btn btn-text">Zrušit</button>
+        <button type="button" id="amount-minus" class="btn btn-text">Odečíst</button>
+        <button type="submit" id="amount-plus" class="btn btn-filled">Přičíst</button>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript><p class="status">Aplikace potřebuje zapnutý JavaScript.</p></noscript>
+</body>
+</html>

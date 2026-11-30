@@ -1,0 +1,8 @@
+{
+  "name": "vladybufet-apps-script",
+  "private": true,
+  "description": "Unit testy čistých funkcí z Code.gs (Node 18+, bez závislostí).",
+  "scripts": {
+    "test": "node --test"
+  }
+}

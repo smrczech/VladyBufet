@@ -1,0 +1,559 @@
+import { loadState, addDelta, BufetError } from './api.js';
+import {
+  CountSync, orderItems, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank,
+} from './logic.js';
+
+// Výchozí URL a token (obdoba BuildConfig v Android aplikaci). config.js nemusí existovat.
+const defaults = await import('./config.js')
+  .then((m) => m.default || {})
+  .catch(() => ({}));
+
+// ---------------------------------------------------------------------------
+// Lokální úložiště (může být nedostupné – soukromý režim apod.)
+// ---------------------------------------------------------------------------
+
+const storage = {
+  get(key) {
+    try { return localStorage.getItem(`bufet.${key}`); } catch { return null; }
+  },
+  set(key, value) {
+    try {
+      if (value === null || value === undefined) localStorage.removeItem(`bufet.${key}`);
+      else localStorage.setItem(`bufet.${key}`, value);
+    } catch { /* nevadí */ }
+  },
+};
+
+function savedConfig() {
+  return {
+    url: storage.get('url') ?? defaults.url ?? '',
+    token: storage.get('token') ?? defaults.token ?? '',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Stav
+// ---------------------------------------------------------------------------
+
+const st = {
+  config: savedConfig(),
+  sheet: null,
+  loading: false,
+  error: null,
+  current: null,
+  favorite: storage.get('favorite'),
+  orders: new Map(),
+  view: 'main',
+};
+
+const sync = new CountSync({
+  send: (cell, delta) => addDelta(st.config, cell, delta),
+  onConfirmed: (cell, value) => {
+    const item = st.sheet?.sheetName === cell.sheetName
+      && st.sheet.items.find((it) => it.row === cell.row && it.name === cell.itemName);
+    if (item) item.counts[cell.person] = value;
+  },
+  onFailed: (cell, delta, error) => {
+    const sign = delta > 0 ? `+${delta}` : `${delta}`;
+    showSnackbar(`Nepodařilo se uložit ${sign} × ${cell.itemName}: ${error.message}`, 'Zkusit znovu',
+      () => sync.add(cell, delta));
+  },
+  onChange: () => updateCounts(),
+});
+
+const $ = (id) => document.getElementById(id);
+const ui = {
+  main: $('main'), status: $('status'), page: $('page'), items: $('items'),
+  personName: $('person-name'), personTotal: $('person-total'), sheetName: $('sheet-name'),
+  fav: $('fav-btn'), prev: $('prev-btn'), next: $('next-btn'),
+  settings: $('settings'), settingsBtn: $('settings-btn'), back: $('back-btn'), title: $('appbar-title'),
+  ptr: $('ptr'),
+};
+
+function cellFor(item, person) {
+  return { sheetName: st.sheet.sheetName, row: item.row, itemName: item.name, person };
+}
+
+function count(item, person) {
+  return Math.max(0, (item.counts[person] || 0) + sync.pendingFor(cellFor(item, person)));
+}
+
+function orderFor(person) {
+  return orderItems(st.sheet.items, (it) => count(it, person));
+}
+
+// ---------------------------------------------------------------------------
+// Načítání
+// ---------------------------------------------------------------------------
+
+async function refresh() {
+  if (st.loading) return;
+  st.loading = true;
+  if (!st.sheet) { st.error = null; render(); }
+  try {
+    const sheet = await loadState(st.config);
+    st.sheet = sheet;
+    st.error = null;
+    if (!sheet.people.includes(st.current)) st.current = initialPerson(sheet.people, st.favorite);
+    st.orders = new Map(sheet.people.map((p) => [p, orderFor(p)]));
+  } catch (error) {
+    const err = error instanceof BufetError ? error : new BufetError('server', String(error?.message || error));
+    if (st.sheet) showSnackbar(err.message, 'Zkusit znovu', refresh);
+    else st.error = err;
+  } finally {
+    st.loading = false;
+    endPull();
+    render();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Vykreslení
+// ---------------------------------------------------------------------------
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? '' : v);
+  }
+  node.append(...children.filter(Boolean));
+  return node;
+}
+
+function render() {
+  const inSettings = st.view === 'settings';
+  ui.main.hidden = inSettings;
+  ui.settings.hidden = !inSettings;
+  ui.back.hidden = !inSettings;
+  ui.settingsBtn.hidden = inSettings;
+  ui.title.textContent = inSettings ? 'Nastavení' : 'VladyBufet';
+  if (inSettings) return;
+
+  const { sheet } = st;
+  if (!sheet) {
+    ui.page.hidden = true;
+    ui.status.hidden = false;
+    ui.status.replaceChildren(...(st.error ? errorContent(st.error) : loadingContent()));
+    return;
+  }
+  if (sheet.people.length === 0 || sheet.items.length === 0) {
+    ui.page.hidden = true;
+    ui.status.hidden = false;
+    ui.status.replaceChildren(
+      el('h2', { text: `List „${sheet.sheetName}“ je prázdný` }),
+      el('p', { text: 'V listu nejsou žádné osoby nebo položky. Stáhni dolů pro obnovení.' }),
+    );
+    return;
+  }
+  ui.status.hidden = true;
+  ui.page.hidden = false;
+  renderPage();
+}
+
+function loadingContent() {
+  return [el('div', { class: 'spinner' }), el('p', { text: 'Načítám tabulku…' })];
+}
+
+function errorContent(error) {
+  const title = error.code === 'NO_TOKEN' ? 'Chybí token'
+    : { offline: 'Žádné připojení', config: 'Neplatná konfigurace', server: 'Chyba serveru' }[error.kind] || 'Chyba';
+  const buttons = error.kind === 'config'
+    ? [el('button', { class: 'btn btn-filled', text: 'Otevřít nastavení', onclick: openSettings }),
+      el('button', { class: 'btn btn-outline', text: 'Zkusit znovu', onclick: refresh })]
+    : [el('button', { class: 'btn btn-filled', text: 'Zkusit znovu', onclick: refresh })];
+  return [el('h2', { text: title }), el('p', { text: error.message }), el('div', { class: 'row' }, ...buttons)];
+}
+
+function renderPage() {
+  const person = st.current;
+  const isFav = st.favorite === person;
+  ui.personName.textContent = person;
+  ui.fav.setAttribute('aria-pressed', String(isFav));
+  ui.fav.setAttribute('aria-label', isFav ? 'Zrušit oblíbenou osobu' : 'Nastavit jako oblíbenou osobu');
+  const canSwitch = st.sheet.people.length > 1;
+  ui.prev.disabled = !canSwitch;
+  ui.next.disabled = !canSwitch;
+  ui.sheetName.textContent = `list: ${st.sheet.sheetName}`;
+
+  const items = applyOrder(st.sheet.items, st.orders.get(person));
+  ui.items.replaceChildren(...items.map((item) => {
+    const piggy = isPiggyBank(item);
+    return el('li', { class: 'item', 'data-row': item.row },
+      el('div', { class: 'item-top' },
+        el('span', { class: 'item-name', text: item.name }),
+        el('span', { class: 'item-price', text: formatKc(item.price) })),
+      el('div', { class: 'item-controls' },
+        piggy && el('span', { class: 'hint', text: 'Podrž číslo pro zadání částky' }),
+        el('button', { class: 'step-btn minus', 'data-delta': -1, 'aria-label': `Odebrat 1 × ${item.name}`, text: '−' }),
+        el('span', { class: piggy ? 'count piggy' : 'count', 'aria-live': 'polite' }),
+        el('button', { class: 'step-btn plus', 'data-delta': 1, 'aria-label': `Přidat 1 × ${item.name}`, text: '+' })));
+  }));
+  updateCounts();
+}
+
+/** Aktualizuje jen čísla (bez přeřazení položek, aby neskákaly pod prstem). */
+function updateCounts() {
+  if (!st.sheet || ui.page.hidden || !st.current) return;
+  const person = st.current;
+  for (const li of ui.items.children) {
+    const item = itemByRow(Number(li.dataset.row));
+    if (!item) continue;
+    const n = count(item, person);
+    const countEl = li.querySelector('.count');
+    countEl.textContent = String(n);
+    countEl.classList.toggle('has', n > 0);
+    li.querySelector('.minus').disabled = n <= 0;
+  }
+  const total = totalPrice(st.sheet.items, (it) => count(it, person));
+  ui.personTotal.textContent = `Celkem tento měsíc: ${formatKc(total)}`;
+}
+
+function itemByRow(row) {
+  return st.sheet?.items.find((it) => it.row === row);
+}
+
+// ---------------------------------------------------------------------------
+// Akce
+// ---------------------------------------------------------------------------
+
+function change(item, delta) {
+  const person = st.current;
+  const current = count(item, person);
+  const effective = current + delta < 0 ? -current : delta;
+  if (effective === 0) return;
+  if (navigator.vibrate) navigator.vibrate(10);
+  sync.add(cellFor(item, person), effective);
+}
+
+function switchPerson(direction) {
+  const { people } = st.sheet;
+  const index = people.indexOf(st.current);
+  st.current = people[(index + direction + people.length) % people.length];
+  st.orders.set(st.current, orderFor(st.current)); // pořadí se přepočítá jen při přepnutí
+  renderPage();
+  window.scrollTo({ top: 0 });
+}
+
+let animating = false;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function waitTransition(node, ms) {
+  return new Promise((resolve) => {
+    const done = () => { node.removeEventListener('transitionend', done); resolve(); };
+    node.addEventListener('transitionend', done);
+    setTimeout(done, ms);
+  });
+}
+
+/** Přepne osobu s animací (direction: +1 další, −1 předchozí). */
+async function slide(direction) {
+  if (animating || !st.sheet || st.sheet.people.length < 2) return;
+  if (reducedMotion.matches) { switchPerson(direction); return; }
+  animating = true;
+  const page = ui.page;
+  const width = page.offsetWidth || window.innerWidth;
+  page.style.transition = 'transform 160ms ease-in';
+  page.style.transform = `translateX(${direction > 0 ? -width : width}px)`;
+  await waitTransition(page, 200);
+  switchPerson(direction);
+  page.style.transition = 'none';
+  page.style.transform = `translateX(${direction > 0 ? width : -width}px)`;
+  void page.offsetWidth; // reflow, aby se animace spustila
+  page.style.transition = 'transform 180ms ease-out';
+  page.style.transform = 'translateX(0)';
+  await waitTransition(page, 220);
+  page.style.transition = '';
+  page.style.transform = '';
+  animating = false;
+}
+
+function toggleFavorite() {
+  st.favorite = st.favorite === st.current ? null : st.current;
+  storage.set('favorite', st.favorite);
+  renderPage();
+}
+
+// ---------------------------------------------------------------------------
+// Gesta: swipe mezi osobami, pull-to-refresh
+// ---------------------------------------------------------------------------
+
+const PULL_TRIGGER = 64;
+let gesture = null;
+
+function setPull(distance, animate = false) {
+  ui.ptr.classList.toggle('animate', animate);
+  ui.ptr.style.transform = `translateY(${distance - 64}px) rotate(${distance * 4}deg)`;
+  ui.ptr.style.opacity = String(Math.min(1, distance / PULL_TRIGGER));
+}
+
+function endPull() {
+  ui.ptr.classList.remove('refreshing');
+  setPull(0, true);
+}
+
+ui.main.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 1 || animating || st.view !== 'main') { gesture = null; return; }
+  const t = e.touches[0];
+  gesture = { x: t.clientX, y: t.clientY, dx: 0, dy: 0, mode: null, start: performance.now() };
+}, { passive: true });
+
+ui.main.addEventListener('touchmove', (e) => {
+  if (!gesture) return;
+  const t = e.touches[0];
+  gesture.dx = t.clientX - gesture.x;
+  gesture.dy = t.clientY - gesture.y;
+  if (!gesture.mode) {
+    if (Math.abs(gesture.dx) < 10 && Math.abs(gesture.dy) < 10) return;
+    const pageShown = st.sheet && !ui.page.hidden;
+    if (Math.abs(gesture.dx) > Math.abs(gesture.dy) && pageShown && st.sheet.people.length > 1) {
+      gesture.mode = 'swipe';
+    } else if (gesture.dy > 0 && window.scrollY <= 0 && !st.loading) {
+      gesture.mode = 'pull';
+    } else {
+      gesture.mode = 'scroll';
+    }
+  }
+  if (gesture.mode === 'swipe') {
+    e.preventDefault();
+    ui.page.style.transition = 'none';
+    ui.page.style.transform = `translateX(${gesture.dx}px)`;
+  } else if (gesture.mode === 'pull') {
+    e.preventDefault();
+    setPull(Math.min(gesture.dy * 0.5, 100));
+  }
+}, { passive: false });
+
+function endGesture(cancelled) {
+  if (!gesture) return;
+  const { mode, dx, dy, start } = gesture;
+  gesture = null;
+  if (mode === 'swipe') {
+    const fast = Math.abs(dx) > 40 && performance.now() - start < 250;
+    if (!cancelled && (Math.abs(dx) > ui.page.offsetWidth * 0.25 || fast)) {
+      slide(dx < 0 ? 1 : -1);
+    } else {
+      ui.page.style.transition = 'transform 160ms ease-out';
+      ui.page.style.transform = 'translateX(0)';
+      waitTransition(ui.page, 200).then(() => { ui.page.style.transition = ''; ui.page.style.transform = ''; });
+    }
+  } else if (mode === 'pull') {
+    if (!cancelled && dy * 0.5 >= PULL_TRIGGER) {
+      setPull(PULL_TRIGGER, true);
+      ui.ptr.classList.add('refreshing');
+      refresh();
+    } else {
+      endPull();
+    }
+  }
+}
+
+ui.main.addEventListener('touchend', () => endGesture(false));
+ui.main.addEventListener('touchcancel', () => endGesture(true));
+
+// ---------------------------------------------------------------------------
+// Položky: +/−, dlouhý stisk u kasičky
+// ---------------------------------------------------------------------------
+
+ui.items.addEventListener('click', (e) => {
+  const button = e.target.closest('button[data-delta]');
+  if (!button) return;
+  const item = itemByRow(Number(button.closest('li').dataset.row));
+  if (item) change(item, Number(button.dataset.delta));
+});
+
+let pressTimer = null;
+let pressStart = null;
+
+ui.items.addEventListener('pointerdown', (e) => {
+  const countEl = e.target.closest('.count.piggy');
+  if (!countEl) return;
+  pressStart = { x: e.clientX, y: e.clientY };
+  const row = Number(countEl.closest('li').dataset.row);
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => {
+    pressTimer = null;
+    if (navigator.vibrate) navigator.vibrate(20);
+    const item = itemByRow(row);
+    if (item) openAmountDialog(item);
+  }, 500);
+});
+
+function cancelPress(e) {
+  if (!pressTimer) return;
+  if (e.type === 'pointermove' && pressStart
+    && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) < 10) return;
+  clearTimeout(pressTimer);
+  pressTimer = null;
+}
+for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'pointermove']) {
+  ui.items.addEventListener(type, cancelPress);
+}
+ui.items.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('.count.piggy')) e.preventDefault();
+});
+
+// ---------------------------------------------------------------------------
+// Dialog pro částku (kasička)
+// ---------------------------------------------------------------------------
+
+const amount = {
+  dialog: $('amount-dialog'), form: $('amount-form'), input: $('amount-input'),
+  item: $('amount-item'), current: $('amount-current'),
+  plus: $('amount-plus'), minus: $('amount-minus'), cancel: $('amount-cancel'),
+  target: null,
+};
+
+function amountValue() {
+  const n = Number(amount.input.value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function updateAmountButtons() {
+  const value = amountValue();
+  const current = amount.target ? count(amount.target, st.current) : 0;
+  amount.plus.disabled = value === null;
+  amount.minus.disabled = value === null || current === 0;
+}
+
+function openAmountDialog(item) {
+  amount.target = item;
+  amount.item.textContent = item.name;
+  amount.current.textContent = `Aktuálně: ${formatKc(count(item, st.current))}`;
+  amount.input.value = '';
+  updateAmountButtons();
+  amount.dialog.showModal();
+  amount.input.focus();
+}
+
+amount.input.addEventListener('input', () => {
+  amount.input.value = amount.input.value.replace(/\D/g, '').slice(0, 6);
+  updateAmountButtons();
+});
+amount.cancel.addEventListener('click', () => amount.dialog.close());
+amount.minus.addEventListener('click', () => {
+  const value = amountValue();
+  const item = amount.target;
+  if (value === null || !item) return;
+  amount.dialog.close();
+  change(item, -Math.min(value, count(item, st.current)));
+});
+amount.form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const value = amountValue();
+  if (value === null || !amount.target) return;
+  amount.dialog.close();
+  change(amount.target, value);
+});
+
+// ---------------------------------------------------------------------------
+// Snackbar
+// ---------------------------------------------------------------------------
+
+const snack = { root: $('snackbar'), text: $('snackbar-text'), action: $('snackbar-action'), queue: [], timer: null };
+
+function showSnackbar(message, actionLabel, onAction) {
+  snack.queue.push({ message, actionLabel, onAction });
+  if (snack.root.hidden) nextSnackbar();
+}
+
+function nextSnackbar() {
+  clearTimeout(snack.timer);
+  const next = snack.queue.shift();
+  if (!next) { snack.root.hidden = true; return; }
+  snack.text.textContent = next.message;
+  snack.action.textContent = next.actionLabel || 'OK';
+  snack.action.onclick = () => { nextSnackbar(); next.onAction?.(); };
+  snack.root.hidden = false;
+  snack.timer = setTimeout(nextSnackbar, 7000);
+}
+
+// ---------------------------------------------------------------------------
+// Nastavení
+// ---------------------------------------------------------------------------
+
+const cfg = {
+  form: $('settings-form'), url: $('cfg-url'), token: $('cfg-token'),
+  test: $('cfg-test'), spinner: $('cfg-spinner'), result: $('cfg-result'),
+};
+
+function formConfig() {
+  return { url: cfg.url.value.trim(), token: cfg.token.value.trim() };
+}
+
+function openSettings() {
+  st.view = 'settings';
+  cfg.url.value = st.config.url;
+  cfg.token.value = st.config.token;
+  cfg.result.hidden = true;
+  render();
+}
+
+function closeSettings() {
+  st.view = 'main';
+  render();
+}
+
+for (const input of [cfg.url, cfg.token]) input.addEventListener('input', () => { cfg.result.hidden = true; });
+
+cfg.test.addEventListener('click', async () => {
+  cfg.test.disabled = true;
+  cfg.spinner.hidden = false;
+  cfg.result.hidden = true;
+  try {
+    const sheet = await loadState(formConfig());
+    cfg.result.textContent = `Spojení funguje – list „${sheet.sheetName}“, osob: ${sheet.people.length}, `
+      + `položek: ${sheet.items.length}.`;
+    cfg.result.className = 'cfg-result ok';
+  } catch (error) {
+    cfg.result.textContent = error.message;
+    cfg.result.className = 'cfg-result fail';
+  } finally {
+    cfg.result.hidden = false;
+    cfg.test.disabled = false;
+    cfg.spinner.hidden = true;
+  }
+});
+
+cfg.form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  st.config = formConfig();
+  storage.set('url', st.config.url);
+  storage.set('token', st.config.token);
+  closeSettings();
+  refresh();
+});
+
+// ---------------------------------------------------------------------------
+// Ovládání a životní cyklus
+// ---------------------------------------------------------------------------
+
+ui.prev.addEventListener('click', () => slide(-1));
+ui.next.addEventListener('click', () => slide(1));
+ui.fav.addEventListener('click', toggleFavorite);
+ui.settingsBtn.addEventListener('click', openSettings);
+ui.back.addEventListener('click', closeSettings);
+
+document.addEventListener('keydown', (e) => {
+  if (st.view !== 'main' || amount.dialog.open || e.target.closest?.('input')) return;
+  if (e.key === 'ArrowLeft') slide(-1);
+  if (e.key === 'ArrowRight') slide(1);
+});
+
+// Obnova při návratu do aplikace, odeslání čekajících změn při odchodu.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refresh();
+  else sync.flushAll();
+});
+window.addEventListener('pagehide', () => sync.flushAll());
+window.addEventListener('online', () => { if (!st.sheet || st.error) refresh(); });
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* aplikace funguje i bez něj */ });
+}
+
+render();
+refresh();
