@@ -430,6 +430,63 @@ main, .settings {
 }
 .error-btn { background: var(--error-strong); color: var(--on-error); }
 
+/* ---------- historie změn ---------- */
+
+.dialog.history-dialog {
+  padding: 0;
+  width: min(480px, calc(100% - 24px));
+  max-height: calc(100dvh - 48px);
+  overflow: hidden;
+}
+.dialog.history-dialog[open] { display: flex; flex-direction: column; }
+
+.history-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 6px 10px 18px;
+  border-bottom: 1px solid var(--outline);
+}
+.history-heading { flex: 1; min-width: 0; }
+.dialog .history-head h3 { margin: 0; }
+.history-sheet { margin: 2px 0 0; font-size: 0.85rem; color: var(--muted); }
+.history-head .icon-btn { flex: none; margin-top: -4px; }
+
+.history-empty { margin: 0; padding: 24px 18px; color: var(--muted); text-align: center; }
+.history-empty[hidden] { display: none; }
+
+/* posuvník při delší historii */
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  /* sloupce čas | položka | změna zarovnané přes všechny řádky (subgrid) */
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-content: start;
+  column-gap: 12px;
+}
+.history-entry {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 8px 18px;
+}
+.history-entry + .history-entry { border-top: 1px solid var(--surface-2); }
+.history-time { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-what { display: flex; flex-direction: column; min-width: 0; }
+.history-item { overflow-wrap: anywhere; }
+.history-person { font-size: 0.8rem; color: var(--muted); }
+.history-change { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.history-delta { font-weight: 700; font-variant-numeric: tabular-nums; }
+.history-delta.plus { color: var(--success); }
+.history-delta.minus { color: var(--error); }
+.history-value { font-size: 0.8rem; color: var(--muted); }
+
 /* ---------- dialog ---------- */
 
 .dialog {

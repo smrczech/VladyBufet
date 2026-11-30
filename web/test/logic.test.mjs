@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   orderItems, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank, CountSync,
   orderItemsBy, parseSortMode, SORT_TAKEN, SORT_SHEET,
+  parseHistory, addHistoryEntry, historyFor, formatHistoryTime,
 } from '../js/logic.js';
 import { loadState, addDelta, validateConfig, BufetError } from '../js/api.js';
 
@@ -63,10 +64,10 @@ const cellA = { sheetName: 'listopad 26', row: 3, itemName: 'Magnum', person: 'K
 const cellB = { sheetName: 'listopad 26', row: 2, itemName: 'Pivo', person: 'Kuba' };
 
 function makeSync(send) {
-  const log = { sent: [], confirmed: [], failed: [] };
+  const log = { sent: [], confirmed: [], confirmedDeltas: [], failed: [] };
   const sync = new CountSync({
     send: async (cell, delta) => { log.sent.push([cell.row, delta]); return send(cell, delta); },
-    onConfirmed: (cell, value) => log.confirmed.push([cell.row, value]),
+    onConfirmed: (cell, value, delta) => { log.confirmed.push([cell.row, value]); log.confirmedDeltas.push(delta); },
     onFailed: (cell, delta) => log.failed.push([cell.row, delta]),
   });
   return { sync, log };
@@ -82,6 +83,7 @@ test('CountSync: rychlé kliky se sečtou do jedné delty a pending po odpovědi
   await sync.queue;
   assert.deepEqual(log.sent, [[3, 4]]);
   assert.deepEqual(log.confirmed, [[3, 14]]);
+  assert.deepEqual(log.confirmedDeltas, [4]); // pro historii: uložená změna
   assert.equal(sync.hasPending, false);
 });
 
@@ -260,4 +262,30 @@ test('validateConfig: https povinné, http jen pro localhost', () => {
   assert.throws(() => validateConfig({ url: 'http://example.com/exec', token: 't' }), /https/);
   assert.throws(() => validateConfig({ url: 'neni url', token: 't' }), /neplatná URL/);
   assert.equal(validateConfig({ url: 'http://localhost:8080/mock/exec', token: 't' }).token, 't');
+});
+
+const entry = (t, delta = 1) => ({ t, person: 'Kuba', item: 'Pivo', delta, value: 5 });
+
+test('historie: nejnovější první, limit, nový list začíná znovu', () => {
+  let h = parseHistory(null);
+  assert.deepEqual(h, { sheet: null, entries: [] });
+  h = addHistoryEntry(h, 'listopad 26', entry(1));
+  h = addHistoryEntry(h, 'listopad 26', entry(2));
+  assert.deepEqual(h.entries.map((e) => e.t), [2, 1]);
+  assert.deepEqual(addHistoryEntry(h, 'listopad 26', entry(3), 2).entries.map((e) => e.t), [3, 2]);
+  const december = addHistoryEntry(h, 'prosinec 26', entry(4));
+  assert.deepEqual(december, { sheet: 'prosinec 26', entries: [entry(4)] });
+  assert.deepEqual(historyFor(h, 'listopad 26').length, 2);
+  assert.deepEqual(historyFor(h, 'prosinec 26'), []);
+});
+
+test('historie: uložení a načtení, poškozená data = prázdná historie', () => {
+  const h = addHistoryEntry(null, 'listopad 26', entry(1, -2));
+  assert.deepEqual(parseHistory(JSON.stringify(h)), h);
+  assert.deepEqual(parseHistory('{nesmysl'), { sheet: null, entries: [] });
+  assert.deepEqual(parseHistory('{"sheet":"x","entries":[{"t":"a"}, null]}'), { sheet: 'x', entries: [] });
+});
+
+test('historie: formát času', () => {
+  assert.equal(formatHistoryTime(new Date(2026, 10, 30, 9, 5).getTime()), '30. 11. 9:05');
 });

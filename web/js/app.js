@@ -1,6 +1,7 @@
 import { loadState, addDelta, BufetError } from './api.js';
 import {
   CountSync, orderItemsBy, parseSortMode, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank,
+  parseHistory, addHistoryEntry, historyFor, formatHistoryTime,
 } from './logic.js';
 
 // Výchozí URL a token (obdoba BuildConfig v Android aplikaci). config.js nemusí existovat.
@@ -62,9 +63,10 @@ function serverCount(cell) {
 const sync = new CountSync({
   // expected = počet ze serveru, který uživatel viděl při kliknutí – server zapíše jen při shodě.
   send: (cell, delta, expected) => addDelta(st.config, cell, delta, expected),
-  onConfirmed: (cell, value) => {
+  onConfirmed: (cell, value, delta) => {
     const item = itemForCell(cell);
     if (item) item.counts[cell.person] = value;
+    recordHistory(cell, delta, value, item ? isPiggyBank(item) : false);
   },
   onFailed: (cell, delta, error) => {
     const sign = delta > 0 ? `+${delta}` : `${delta}`;
@@ -89,12 +91,27 @@ const sync = new CountSync({
   onChange: () => updateCounts(),
 });
 
+// ---------------------------------------------------------------------------
+// Historie změn: uložené změny z této aplikace (v tomto telefonu), jen aktuální list
+// ---------------------------------------------------------------------------
+
+function loadHistory() {
+  return parseHistory(storage.get('history'));
+}
+
+function recordHistory(cell, delta, value, piggy) {
+  const entry = { t: Date.now(), person: cell.person, item: cell.itemName, delta, value };
+  if (piggy) entry.piggy = true;
+  storage.set('history', JSON.stringify(addHistoryEntry(loadHistory(), cell.sheetName, entry)));
+  if (hist.dialog.open) renderHistory();
+}
+
 const $ = (id) => document.getElementById(id);
 const ui = {
   main: $('main'), status: $('status'), page: $('page'), items: $('items'),
   personName: $('person-name'), personTotal: $('person-total'), sheetName: $('sheet-name'),
   fav: $('fav-btn'), prev: $('prev-btn'), next: $('next-btn'),
-  settings: $('settings'), settingsBtn: $('settings-btn'), back: $('back-btn'), logo: $('appbar-logo'), title: $('appbar-title'),
+  settings: $('settings'), settingsBtn: $('settings-btn'), historyBtn: $('history-btn'), back: $('back-btn'), logo: $('appbar-logo'), title: $('appbar-title'),
   ptr: $('ptr'),
 };
 
@@ -161,6 +178,7 @@ function render() {
   ui.back.hidden = !inSettings;
   ui.logo.toggleAttribute('hidden', inSettings); // SVG nemá vlastnost .hidden
   ui.settingsBtn.hidden = inSettings;
+  ui.historyBtn.hidden = inSettings;
   ui.title.textContent = inSettings ? 'Nastavení' : 'VladyBufet';
   if (inSettings) return;
 
@@ -534,6 +552,45 @@ errBox.dialog.addEventListener('close', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Okno s historií změn (tlačítko „i“)
+// ---------------------------------------------------------------------------
+
+const hist = {
+  dialog: $('history-dialog'), sheet: $('history-sheet'), list: $('history-list'),
+  empty: $('history-empty'), close: $('history-close'),
+};
+
+function historyDelta(entry) {
+  const sign = entry.delta > 0 ? '+' : '−';
+  const amount = Math.abs(entry.delta);
+  return entry.piggy ? `${sign}${formatKc(amount)}` : `${sign}${amount}`;
+}
+
+function renderHistory() {
+  const sheet = st.sheet?.sheetName ?? loadHistory().sheet;
+  const entries = historyFor(loadHistory(), sheet);
+  hist.sheet.textContent = sheet ? `List ${sheet} · změny z tohoto zařízení` : 'Změny z tohoto zařízení';
+  hist.empty.hidden = entries.length > 0;
+  hist.list.replaceChildren(...entries.map((e) => el('li', { class: 'history-entry' },
+    el('span', { class: 'history-time', text: formatHistoryTime(e.t) }),
+    el('span', { class: 'history-what' },
+      el('span', { class: 'history-item', text: e.item }),
+      el('span', { class: 'history-person', text: e.person })),
+    el('span', { class: 'history-change' },
+      el('span', { class: e.delta > 0 ? 'history-delta plus' : 'history-delta minus', text: historyDelta(e) }),
+      el('span', { class: 'history-value', text: `= ${e.piggy ? formatKc(e.value) : e.value}` })))));
+}
+
+function openHistory() {
+  renderHistory();
+  hist.dialog.showModal();
+  hist.list.scrollTop = 0;
+  hist.close.focus();
+}
+
+hist.close.addEventListener('click', () => hist.dialog.close());
+
+// ---------------------------------------------------------------------------
 // Nastavení
 // ---------------------------------------------------------------------------
 
@@ -607,10 +664,11 @@ ui.prev.addEventListener('click', () => slide(-1));
 ui.next.addEventListener('click', () => slide(1));
 ui.fav.addEventListener('click', toggleFavorite);
 ui.settingsBtn.addEventListener('click', openSettings);
+ui.historyBtn.addEventListener('click', openHistory);
 ui.back.addEventListener('click', closeSettings);
 
 document.addEventListener('keydown', (e) => {
-  if (st.view !== 'main' || amount.dialog.open || errBox.dialog.open || e.target.closest?.('input')) return;
+  if (st.view !== 'main' || amount.dialog.open || errBox.dialog.open || hist.dialog.open || e.target.closest?.('input')) return;
   if (e.key === 'ArrowLeft') slide(-1);
   if (e.key === 'ArrowRight') slide(1);
 });

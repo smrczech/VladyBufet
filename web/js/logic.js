@@ -67,12 +67,55 @@ export function cellKey(cell) {
   return JSON.stringify([cell.sheetName, cell.row, cell.itemName, cell.person]);
 }
 
+// ---------------------------------------------------------------------------
+// Historie změn (ukládá se lokálně v telefonu, jen pro aktuální list = měsíc)
+// ---------------------------------------------------------------------------
+
+/** Nejvýš tolik záznamů se drží (nejstarší odpadají). */
+export const HISTORY_LIMIT = 2000;
+
+const emptyHistory = () => ({ sheet: null, entries: [] });
+
+/** Historie z uloženého JSONu; poškozená nebo chybějící data = prázdná historie. */
+export function parseHistory(json) {
+  try {
+    const data = JSON.parse(json);
+    if (!data || typeof data.sheet !== 'string' || !Array.isArray(data.entries)) return emptyHistory();
+    const entries = data.entries.filter((e) => e && Number.isFinite(e.t) && typeof e.person === 'string'
+      && typeof e.item === 'string' && Number.isFinite(e.delta) && Number.isFinite(e.value));
+    return { sheet: data.sheet, entries };
+  } catch {
+    return emptyHistory();
+  }
+}
+
+/**
+ * Přidá záznam na začátek (nejnovější první). Záznam z jiného listu (nový měsíc)
+ * historii předchozího listu zahodí.
+ */
+export function addHistoryEntry(history, sheet, entry, limit = HISTORY_LIMIT) {
+  const previous = history && history.sheet === sheet ? history.entries : [];
+  return { sheet, entries: [entry, ...previous].slice(0, limit) };
+}
+
+/** Záznamy pro zobrazený list (jiný list = zatím žádné změny). */
+export function historyFor(history, sheet) {
+  return history && history.sheet === sheet ? history.entries : [];
+}
+
+/** Čas záznamu: „30. 11. 13:05“ (mezery nezlomitelné). */
+export function formatHistoryTime(t) {
+  const d = new Date(t);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getHours()}:${pad(d.getMinutes())}`;
+}
+
 /**
  * Odesílání změn počtů s optimistickou aktualizací.
  * - add() hned změní pending (UI ukazuje počet ze serveru + pending),
  * - kliky na stejnou buňku se během debounceMs sečtou do jedné delty,
  * - požadavky jdou sekvenčně (fronta), nic se neztratí,
- * - po odpovědi onConfirmed(cell, hodnotaZeServeru), při chybě onFailed(cell, delta, chyba)
+ * - po odpovědi onConfirmed(cell, hodnotaZeServeru, delta), při chybě onFailed(cell, delta, chyba)
  *   a změna se z pending odečte (vrátí se).
  * - add(cell, delta, base): `base` = počet ze serveru, který uživatel viděl v okamžiku
  *   kliknutí. Pro dávku se zachytí při prvním kliknutí (+ vlastní ještě odesílané změny)
@@ -144,7 +187,7 @@ export class CountSync {
     const cell = this.cells.get(key);
     try {
       const value = await this.send(cell, delta, expected);
-      this.onConfirmed(cell, value);
+      this.onConfirmed(cell, value, delta);
     } catch (error) {
       this.onFailed(cell, delta, error);
     } finally {
