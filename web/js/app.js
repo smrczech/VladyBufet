@@ -177,20 +177,22 @@ function renderPage() {
   const canSwitch = st.sheet.people.length > 1;
   ui.prev.disabled = !canSwitch;
   ui.next.disabled = !canSwitch;
-  ui.sheetName.textContent = `list: ${st.sheet.sheetName}`;
+  ui.sheetName.textContent = st.sheet.sheetName;
 
   const items = applyOrder(st.sheet.items, st.orders.get(person));
   ui.items.replaceChildren(...items.map((item) => {
     const piggy = isPiggyBank(item);
+    // Dvě buňky: vlevo název (zalamuje se před tlačítkem −), vpravo cena a tlačítka.
     return el('li', { class: 'item', 'data-row': item.row },
-      el('div', { class: 'item-top' },
+      el('div', { class: 'item-info' },
         el('span', { class: 'item-name', text: item.name }),
-        el('span', { class: 'item-price', text: formatKc(item.price) })),
-      el('div', { class: 'item-controls' },
-        piggy && el('span', { class: 'hint', text: 'Podrž číslo pro zadání částky' }),
-        el('button', { class: 'step-btn minus', 'data-delta': -1, 'aria-label': `Odebrat 1 × ${item.name}`, text: '−' }),
-        el('span', { class: piggy ? 'count piggy' : 'count', 'aria-live': 'polite' }),
-        el('button', { class: 'step-btn plus', 'data-delta': 1, 'aria-label': `Přidat 1 × ${item.name}`, text: '+' })));
+        piggy && el('span', { class: 'hint', text: 'Podrž číslo pro zadání částky' })),
+      el('div', { class: 'item-side' },
+        el('span', { class: 'item-price', text: formatKc(item.price) }),
+        el('div', { class: 'item-controls' },
+          el('button', { class: 'step-btn minus', 'data-delta': -1, 'aria-label': `Odebrat 1 × ${item.name}`, text: '−' }),
+          el('span', { class: piggy ? 'count piggy' : 'count', 'aria-live': 'polite' }),
+          el('button', { class: 'step-btn plus', 'data-delta': 1, 'aria-label': `Přidat 1 × ${item.name}`, text: '+' }))));
   }));
   updateCounts();
 }

@@ -49,7 +49,7 @@ Potřeba je **HTTPS** (bez něj nefunguje instalace na plochu ani service worker
   Source: GitHub Actions*). Adresa: `https://<uživatel>.github.io/<repozitář>/`.
 - **Firemní / vlastní webový server** – nahrát obsah `web/` do libovolné složky.
 
-Při změně souborů aplikace zvyš `VERSION` v `sw.js` (např. `vladybufet-v6`), aby si telefony
+Při změně souborů aplikace zvyš `VERSION` v `sw.js` (např. `vladybufet-v7`), aby si telefony
 stáhly novou verzi.
 
 ## Instalace do telefonu

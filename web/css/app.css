@@ -163,38 +163,44 @@ main, .settings {
   gap: 8px;
 }
 
+/* Položka = dvě buňky: název | cena + tlačítka. */
 .item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
   background: var(--surface);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 10px 12px 8px 16px;
+  padding: 6px 8px 8px 14px;
 }
 
-.item-top {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
+.item-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.item-name { flex: 1; }
+.item-side {
+  display: grid;
+  justify-items: end;
+}
 
 .item-price {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   white-space: nowrap;
-  padding-top: 1px;
+  padding-right: 4px;
 }
 
 .item-controls {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  margin-top: 4px;
+  gap: 2px;
 }
 
 .hint {
-  flex: 1;
   font-size: 0.75rem;
   color: var(--muted);
 }
@@ -216,7 +222,7 @@ main, .settings {
 .step-btn:disabled { opacity: 0.35; cursor: default; transform: none; filter: none; }
 
 .count {
-  min-width: 64px;
+  min-width: 48px;
   text-align: center;
   font-size: 1.4rem;
   font-variant-numeric: tabular-nums;
