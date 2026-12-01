@@ -153,7 +153,7 @@ async function refresh() {
     st.error = null;
     if (!sheet.people.includes(st.current)) st.current = initialPerson(sheet.people, st.favorite);
     st.orders = new Map(sheet.people.map((p) => [p, orderFor(p)]));
-    refreshMonths(); // na pozadí – kvůli upozornění na nepotvrzenou platbu
+    scheduleMonths(); // na pozadí, až po chvíli – kvůli upozornění na nepotvrzenou platbu
   } catch (error) {
     const err = error instanceof BufetError ? error : new BufetError('server', String(error?.message || error));
     if (st.sheet) {
@@ -673,6 +673,8 @@ hist.close.addEventListener('click', () => hist.dialog.close());
 // ---------------------------------------------------------------------------
 
 const MONTHS_MAX_AGE_MS = 5 * 60 * 1000;
+// Platby se na pozadí načítají až chvíli po stavu listu, aby nezdržovaly první + / −.
+const MONTHS_DELAY_MS = 3000;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICON_QR = 'M3 11h8V3H3v8zm2-6h4v4H5V5zM3 21h8v-8H3v8zm2-6h4v4H5v-4zM13 3v8h8V3h-8zm6 6h-4V5h4v4zM19 19h2v2h-2zM13 13h2v2h-2zM15 15h2v2h-2zM13 17h2v2h-2zM15 19h2v2h-2zM17 17h2v2h-2zM17 13h2v2h-2zM19 15h2v2h-2z';
 const ICON_LOCK = 'M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0v2z';
@@ -697,6 +699,16 @@ function updatePayBadge() {
   ui.payBadge.hidden = !due;
   ui.payBtn.classList.toggle('due', due);
   ui.payBtn.setAttribute('aria-label', due ? 'Platby – nepotvrzená platba za některý měsíc' : 'Platby');
+}
+
+let monthsTimer = 0;
+
+/** Načtení měsíců na pozadí za MONTHS_DELAY_MS (jen když je aplikace vidět). */
+function scheduleMonths() {
+  clearTimeout(monthsTimer);
+  monthsTimer = setTimeout(() => {
+    if (document.visibilityState === 'visible') refreshMonths();
+  }, MONTHS_DELAY_MS);
 }
 
 /** Načte měsíce (na pozadí max. jednou za 5 minut, `force` = hned). */
@@ -800,6 +812,7 @@ function openPayments() {
   pay.dialog.showModal();
   pay.list.scrollTop = 0;
   pay.close.focus();
+  clearTimeout(monthsTimer);
   refreshMonths(true);
 }
 
