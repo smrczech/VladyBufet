@@ -487,6 +487,26 @@ main, .settings {
 .history-delta.minus { color: var(--error); }
 .history-value { font-size: 0.8rem; color: var(--muted); }
 
+/* ---------- potvrzení změny počtu ---------- */
+
+.confirm-item { margin: 0 0 12px; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+.confirm-change {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.confirm-person { color: var(--muted); }
+.confirm-count { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.confirm-count .to.plus { color: var(--success); }
+.confirm-count .to.minus { color: var(--error); }
+.confirm-dialog .dialog-actions .btn { min-width: 96px; }
+.btn-danger { background: var(--error-strong); color: var(--on-error); }
+
 /* ---------- dialog ---------- */
 
 .dialog {

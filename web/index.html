@@ -98,6 +98,14 @@
             <small>stejné pořadí jako v tabulce</small></span>
         </label>
       </fieldset>
+      <fieldset class="choice-group">
+        <legend>Změny počtu</legend>
+        <label class="choice">
+          <input type="checkbox" id="cfg-confirm">
+          <span>Potvrzovat + a −
+            <small>před každou změnou se zeptat, aby se nic nezměnilo omylem</small></span>
+        </label>
+      </fieldset>
       <button type="submit" class="btn btn-filled btn-block">Uložit</button>
     </form>
   </section>
@@ -130,6 +138,22 @@
     </div>
     <p id="history-empty" class="history-empty">V tomto listu zatím žádné změny z tohoto zařízení.</p>
     <ul id="history-list" class="history-list"></ul>
+  </dialog>
+
+  <!-- Potvrzení změny počtu tlačítkem + / − (vypnutelné v Nastavení). -->
+  <dialog id="confirm-dialog" class="dialog confirm-dialog" closedby="any" aria-labelledby="confirm-title">
+    <form method="dialog" id="confirm-form">
+      <h3 id="confirm-title"></h3>
+      <p id="confirm-item" class="confirm-item"></p>
+      <p class="confirm-change">
+        <span id="confirm-person" class="confirm-person"></span>
+        <span id="confirm-count" class="confirm-count"></span>
+      </p>
+      <div class="dialog-actions">
+        <button type="button" id="confirm-cancel" class="btn btn-text">Zrušit</button>
+        <button type="submit" id="confirm-ok" class="btn btn-filled"></button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="amount-dialog" class="dialog">

@@ -44,6 +44,7 @@ const st = {
   current: null,
   favorite: storage.get('favorite'),
   sortMode: parseSortMode(storage.get('sort')),
+  confirmChanges: storage.get('confirm') !== '0', // potvrzovat + / − (výchozí zapnuto)
   orders: new Map(),
   view: 'main',
 };
@@ -271,14 +272,24 @@ function itemByRow(row) {
 // Akce
 // ---------------------------------------------------------------------------
 
-function change(item, delta) {
+/**
+ * Změní počet u aktuální osoby. `base` = počet ze serveru, který uživatel viděl
+ * (u potvrzovacího okna ten z okamžiku jeho otevření), jinak aktuální.
+ */
+function change(item, delta, base) {
   const person = st.current;
   const current = count(item, person);
   const effective = current + delta < 0 ? -current : delta;
   if (effective === 0) return;
   if (navigator.vibrate) navigator.vibrate(10);
   const cell = cellFor(item, person);
-  sync.add(cell, effective, serverCount(cell));
+  sync.add(cell, effective, base === undefined ? serverCount(cell) : base);
+}
+
+/** Tlačítko + / −: podle Nastavení nejdřív potvrzení, jinak rovnou. */
+function requestChange(item, delta) {
+  if (st.confirmChanges) openConfirm(item, delta);
+  else change(item, delta);
 }
 
 function switchPerson(direction) {
@@ -414,7 +425,7 @@ ui.items.addEventListener('click', (e) => {
   const button = e.target.closest('button[data-delta]');
   if (!button) return;
   const item = itemByRow(Number(button.closest('li').dataset.row));
-  if (item) change(item, Number(button.dataset.delta));
+  if (item) requestChange(item, Number(button.dataset.delta));
 });
 
 let pressTimer = null;
@@ -499,6 +510,58 @@ amount.form.addEventListener('submit', (e) => {
   if (value === null || !amount.target) return;
   amount.dialog.close();
   change(amount.target, value);
+});
+
+// ---------------------------------------------------------------------------
+// Potvrzení změny počtu (+ / −)
+// ---------------------------------------------------------------------------
+
+const confirmBox = {
+  dialog: $('confirm-dialog'), form: $('confirm-form'), title: $('confirm-title'),
+  item: $('confirm-item'), person: $('confirm-person'), count: $('confirm-count'),
+  ok: $('confirm-ok'), cancel: $('confirm-cancel'),
+  target: null,
+};
+
+function openConfirm(item, delta) {
+  const person = st.current;
+  const current = count(item, person);
+  const next = Math.max(0, current + delta);
+  if (next === current) return;
+  const piggy = isPiggyBank(item);
+  const show = (n) => (piggy ? formatKc(n) : String(n));
+  const adding = delta > 0;
+  confirmBox.target = { item, delta, person, base: serverCount(cellFor(item, person)) };
+  confirmBox.title.textContent = adding ? 'Přidat?' : 'Odebrat?';
+  confirmBox.item.textContent = item.name;
+  confirmBox.person.textContent = person;
+  confirmBox.count.replaceChildren(
+    el('span', { class: 'from', text: show(current) }),
+    ' → ',
+    el('span', { class: adding ? 'to plus' : 'to minus', text: show(next) }));
+  confirmBox.ok.textContent = adding ? 'Přidat' : 'Odebrat';
+  confirmBox.ok.className = adding ? 'btn btn-filled' : 'btn btn-danger';
+  confirmBox.dialog.showModal();
+  confirmBox.ok.focus();
+}
+
+confirmBox.cancel.addEventListener('click', () => confirmBox.dialog.close());
+confirmBox.form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const target = confirmBox.target;
+  confirmBox.dialog.close();
+  // osoba se mohla mezitím přepnout jen teoreticky (okno je modální), přesto ověřit
+  if (!target || target.person !== st.current) return;
+  const item = itemForCell(cellFor(target.item, target.person)) || target.item;
+  change(item, target.delta, target.base);
+});
+confirmBox.dialog.addEventListener('close', () => { confirmBox.target = null; });
+// Klik vedle okna (na zašedlé pozadí) = zrušit; pro prohlížeče bez atributu closedby.
+confirmBox.dialog.addEventListener('click', (e) => {
+  if (e.target !== confirmBox.dialog) return;
+  const r = confirmBox.dialog.getBoundingClientRect();
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (!inside) confirmBox.dialog.close();
 });
 
 // ---------------------------------------------------------------------------
@@ -598,6 +661,7 @@ const cfg = {
   form: $('settings-form'), url: $('cfg-url'), token: $('cfg-token'),
   test: $('cfg-test'), spinner: $('cfg-spinner'), result: $('cfg-result'),
   sortInputs: document.querySelectorAll('input[name="sort"]'),
+  confirm: $('cfg-confirm'),
 };
 
 function formConfig() {
@@ -609,6 +673,7 @@ function openSettings() {
   cfg.url.value = st.config.url;
   cfg.token.value = st.config.token;
   for (const input of cfg.sortInputs) input.checked = input.value === st.sortMode;
+  cfg.confirm.checked = st.confirmChanges;
   cfg.result.hidden = true;
   render();
 }
@@ -650,6 +715,8 @@ cfg.form.addEventListener('submit', (e) => {
   const checked = [...cfg.sortInputs].find((input) => input.checked);
   st.sortMode = parseSortMode(checked?.value);
   storage.set('sort', st.sortMode);
+  st.confirmChanges = cfg.confirm.checked;
+  storage.set('confirm', st.confirmChanges ? '1' : '0');
   // nové řazení hned, ještě před obnovou dat
   if (st.sheet) st.orders = new Map(st.sheet.people.map((p) => [p, orderFor(p)]));
   closeSettings();
@@ -668,7 +735,8 @@ ui.historyBtn.addEventListener('click', openHistory);
 ui.back.addEventListener('click', closeSettings);
 
 document.addEventListener('keydown', (e) => {
-  if (st.view !== 'main' || amount.dialog.open || errBox.dialog.open || hist.dialog.open || e.target.closest?.('input')) return;
+  if (st.view !== 'main' || amount.dialog.open || errBox.dialog.open || hist.dialog.open
+    || confirmBox.dialog.open || e.target.closest?.('input')) return;
   if (e.key === 'ArrowLeft') slide(-1);
   if (e.key === 'ArrowRight') slide(1);
 });
