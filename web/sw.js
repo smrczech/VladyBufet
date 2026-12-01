@@ -1,7 +1,7 @@
 // Service worker: aplikace se otevře i bez signálu (data z tabulky ale potřebují síť).
 // Nová verze se projeví do ~10 minut po nasazení (tak dlouho drží GitHub Pages soubory
 // v HTTP cache prohlížeče). VERSION zvyš při změně tohoto souboru nebo seznamu SHELL.
-const VERSION = 'vladybufet-v8';
+const VERSION = 'vladybufet-v9';
 const SHELL = [
   './',
   'index.html',
@@ -9,6 +9,8 @@ const SHELL = [
   'js/app.js',
   'js/api.js',
   'js/logic.js',
+  'js/payment.js',
+  'js/qr.js',
   'js/config.js',
   'manifest.webmanifest',
   'icons/icon.svg',

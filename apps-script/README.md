@@ -59,8 +59,34 @@ když žádný název nevyhovuje, první list zleva.
 - `row` – číslo řádku v tabulce (od 1), používá se při zápisu.
 - `counts` – počet kusů pro každou osobu (prázdná buňka = 0).
 - `totals` – Σ cena × počet (aplikace si součet počítá i sama).
-- `apiVersion` – verze API backendu; `2` = umí kontrolu souběžné změny (`expected`).
-  Starší backend pole nevrací.
+- `apiVersion` – verze API backendu; `2` = umí kontrolu souběžné změny (`expected`),
+  `3` = umí platby (`months`, `setPaid`). Starší backend pole nevrací.
+
+### `GET ?action=months&token=…`
+
+Všechny měsíční listy (`<měsíc> <rr>`) s částkou a stavem platby po osobách, nejnovější první.
+Aplikace z toho skládá okno „Platby“ pro oblíbenou osobu.
+
+```json
+{
+  "ok": true,
+  "apiVersion": 3,
+  "current": "listopad 26",
+  "months": [
+    { "sheetName": "listopad 26", "current": true, "hasPaidRow": true, "hasConfirmedRow": true,
+      "people": { "Kuba": { "total": 470, "paid": true, "confirmed": false, "locked": false } } },
+    { "sheetName": "říjen 26", "current": false, "hasPaidRow": true, "hasConfirmedRow": true,
+      "people": { "Kuba": { "total": 300, "paid": true, "confirmed": true, "locked": true } } }
+  ]
+}
+```
+
+- `total` – Σ cena × počet osoby v daném měsíci.
+- `paid` / `confirmed` – řádky `zaplaceno` / `potvrzeno` (popisek ve sloupci A): `true` = Ano,
+  `false` = Ne, `null` = prázdné.
+- `locked` – buňka `zaplaceno` osoby je chráněná (**Data → Chránit listy a rozsahy**): celý
+  list (kromě rozsahů vyjmutých z ochrany) nebo rozsah, který buňku obsahuje. Aplikace takový
+  měsíc zašedí a Ano / Ne nejde změnit.
 
 ### `POST ?token=…` (tělo JSON)
 
@@ -86,7 +112,20 @@ Odpověď:
 Server změnu provádí atomicky pod `LockService.getScriptLock()`: přečte aktuální
 hodnotu, porovná ji s `expected` (pokud přišlo), přičte `delta` a zapíše. Výsledek nikdy neklesne pod 0; když vyjde 0,
 buňka se vyprázdní. Řádky `celkem:`, `zaplaceno`, `potvrzeno` a sloupec
-`suma položek` se nikdy nemění.
+`suma položek` se při `add` nikdy nemění.
+
+### `POST ?token=…` – zaplaceno Ano / Ne
+
+```json
+{ "action": "setPaid", "sheetName": "říjen 26", "person": "Kuba", "paid": true }
+```
+
+Odpověď: `{ "ok": true, "apiVersion": 3, "sheetName": "říjen 26", "person": "Kuba", "paid": true }`
+
+Zapíše do řádku `zaplaceno` u osoby hodnotu z rozbalovacího seznamu buňky (zachová její zápis,
+např. `ANO` / `NE`; bez ověření dat `Ano` / `Ne`, u zaškrtávacího políčka `true` / `false`).
+Skript běží pod vlastníkem tabulky, takže by ochranu obešel – proto ji kontroluje sám
+a u chráněné buňky vrátí `LOCKED`. Řádek `potvrzeno` (pro správce) se nikdy nemění.
 
 ### Chyby
 
@@ -106,6 +145,8 @@ buňka se vyprázdní. Řádky `celkem:`, `zaplaceno`, `potvrzeno` a sloupec
 | `ITEM_MISMATCH` | na řádku je jiné zboží, než klient čekal |
 | `PERSON_NOT_FOUND` | osoba není v hlavičce listu |
 | `CONFLICT` | počet v buňce se liší od `expected` – nic se nezapsalo, aktuální počet v `value` |
+| `LOCKED` | buňka `zaplaceno` je chráněná (měsíc zamčený) – nic se nezapsalo |
+| `NO_PAID_ROW` | list nemá řádek `zaplaceno` |
 | `BUSY` | nepodařilo se získat zámek do 10 s |
 | `INTERNAL` | jiná chyba |
 
@@ -116,6 +157,8 @@ buňka se vyprázdní. Řádky `celkem:`, `zaplaceno`, `potvrzeno` a sloupec
 - Položky = řádky od 2 do prvního řádku, kde je ve sloupci A `celkem`
   (bez ohledu na velikost písmen a dvojtečku). Řádky s prázdným názvem nebo bez
   číselné ceny se přeskočí.
+- Řádky plateb = první řádek, jehož popisek ve sloupci A začíná `zaplaceno`, resp. `potvrzeno`
+  (bez ohledu na velikost písmen). Hodnoty `Ano` / `Ne` (i `ANO`, `A`, zaškrtávací políčko).
 
 ## Testy
 

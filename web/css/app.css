@@ -487,6 +487,110 @@ main, .settings {
 .history-delta.minus { color: var(--error); }
 .history-value { font-size: 0.8rem; color: var(--muted); }
 
+/* ---------- platby ---------- */
+
+.appbar .icon-btn { position: relative; }
+.badge {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--error-strong);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.badge[hidden] { display: none; }
+
+.pay-status { display: grid; justify-items: center; gap: 12px; padding: 20px 18px; text-align: center; color: var(--muted); }
+.pay-status[hidden] { display: none; }
+.pay-status p { margin: 0; }
+
+.pay-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transition: opacity 0.2s;
+}
+.pay-list.refreshing { opacity: 0.6; }
+
+.pay-month {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "info amount" "actions actions";
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 18px;
+}
+.pay-month + .pay-month { border-top: 1px solid var(--surface-2); }
+.pay-month.due { background: color-mix(in srgb, var(--error-soft) 60%, transparent); }
+.pay-month.locked { opacity: 0.5; }
+.pay-month.locked.due { opacity: 0.75; }
+.pay-month.pending .yesno { opacity: 0.5; }
+
+.pay-info { grid-area: info; display: grid; gap: 2px; min-width: 0; }
+.pay-name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.pay-tag {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--on-primary-soft);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.pay-lock svg { width: 16px; height: 16px; display: block; color: var(--muted); }
+.pay-state { font-size: 0.8rem; color: var(--muted); }
+.pay-state.ok { color: var(--success); }
+.pay-state.bad { color: var(--error); font-weight: 600; }
+.pay-amount { grid-area: amount; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.pay-actions { grid-area: actions; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qr-btn { color: var(--primary); border: 1px solid var(--outline); border-radius: 12px; }
+.qr-btn:disabled { opacity: 0.35; cursor: default; }
+
+.yesno { display: flex; align-items: center; gap: 0; }
+.yesno-label { margin-right: 8px; font-size: 0.8rem; color: var(--muted); }
+.yesno-btn {
+  min-width: 52px;
+  height: 36px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.yesno-btn:first-of-type { border-radius: 18px 0 0 18px; }
+.yesno-btn:last-of-type { border-radius: 0 18px 18px 0; border-left: 0; }
+.yesno-btn[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.yesno-btn:disabled { cursor: default; }
+
+.dialog.qr-dialog { padding: 0; width: min(420px, calc(100% - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.qr-body { display: grid; gap: 12px; padding: 16px 18px 14px; }
+.qr-image {
+  display: block;
+  width: min(100%, 300px);
+  margin: 0 auto;
+  border-radius: 8px;
+  background: #fff;
+  image-rendering: pixelated;
+}
+.qr-details { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.qr-details dt { color: var(--muted); font-size: 0.85rem; }
+.qr-details dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.qr-body .dialog-actions { margin-top: 0; }
+.btn-link { display: inline-flex; align-items: center; text-decoration: none; }
+
+.account-row { display: grid; grid-template-columns: 1fr 96px; gap: 12px; }
+.account-row input { width: 100%; min-width: 0; }
+
 /* ---------- potvrzení změny počtu ---------- */
 
 .confirm-item { margin: 0 0 12px; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }

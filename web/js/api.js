@@ -93,6 +93,60 @@ export async function loadState(config, fetchImpl = fetch) {
   return toSheet(json);
 }
 
+const OUTDATED_MESSAGE = 'Backend je starší verze a platby ještě neumí – '
+  + 'požádej vlastníka tabulky o nasazení nového Code.gs.';
+
+const yesNo = (v) => (v === true || v === false ? v : null);
+
+/** Převod odpovědi `months` na model: [{ sheetName, current, hasPaidRow, hasConfirmedRow, people }]. */
+export function toMonths(json) {
+  return (Array.isArray(json.months) ? json.months : []).map((m) => {
+    const people = {};
+    for (const [name, p] of Object.entries(m.people || {})) {
+      people[name] = {
+        total: Number(p.total) || 0, paid: yesNo(p.paid), confirmed: yesNo(p.confirmed), locked: p.locked === true,
+      };
+    }
+    return {
+      sheetName: String(m.sheetName || ''),
+      current: m.current === true,
+      hasPaidRow: m.hasPaidRow !== false,
+      hasConfirmedRow: m.hasConfirmedRow !== false,
+      people,
+    };
+  });
+}
+
+/** Měsíce (listy) s částkami a stavem plateb, nejnovější první. */
+export async function loadMonths(config, fetchImpl = fetch) {
+  const { url, token } = validateConfig(config);
+  try {
+    const json = await request(fetchImpl, withParams(url, { action: 'months', token }), { method: 'GET' });
+    return toMonths(json);
+  } catch (error) {
+    if (error.code === 'BAD_REQUEST') throw new BufetError('server', OUTDATED_MESSAGE, 'OUTDATED');
+    throw error;
+  }
+}
+
+/** Zapíše Ano / Ne do řádku „zaplaceno“ u osoby v daném listu. */
+export async function setPaid(config, sheetName, person, paid, fetchImpl = fetch) {
+  const { url, token } = validateConfig(config);
+  try {
+    const json = await request(fetchImpl, withParams(url, { token }), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'setPaid', sheetName, person, paid }),
+    });
+    return json.paid === true;
+  } catch (error) {
+    if (error.code === 'BAD_REQUEST' && /Neznámá akce/.test(error.message)) {
+      throw new BufetError('server', OUTDATED_MESSAGE, 'OUTDATED');
+    }
+    throw error;
+  }
+}
+
 /**
  * Přičte delta k buňce, vrátí novou hodnotu ze serveru.
  * `expected` = počet, který klient v buňce čeká; když se v tabulce mezitím změnil,

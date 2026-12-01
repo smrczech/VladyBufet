@@ -110,6 +110,31 @@ export function formatHistoryTime(t) {
   return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getHours()}:${pad(d.getMinutes())}`;
 }
 
+// ---------------------------------------------------------------------------
+// Platby po měsících (okno „Platby“ pro oblíbenou osobu)
+// ---------------------------------------------------------------------------
+
+/** Měsíce, ve kterých osoba je, s její částkou a stavem (pořadí ze serveru = nejnovější první). */
+export function monthsForPerson(months, person) {
+  if (!months || !person) return [];
+  return months.filter((m) => m.people[person]).map((m) => ({
+    sheetName: m.sheetName,
+    current: m.current,
+    hasPaidRow: m.hasPaidRow,
+    hasConfirmedRow: m.hasConfirmedRow,
+    ...m.people[person],
+  }));
+}
+
+/**
+ * Nepotvrzená platba za některý uplynulý měsíc: osoba v něm něco dluží a správce
+ * v řádku „potvrzeno“ nemá Ano. Aktuální měsíc se nepočítá.
+ */
+export function hasUnconfirmedDebt(months, person) {
+  return monthsForPerson(months, person)
+    .some((m) => !m.current && m.hasConfirmedRow && m.total > 0 && m.confirmed !== true);
+}
+
 /**
  * Odesílání změn počtů s optimistickou aktualizací.
  * - add() hned změní pending (UI ukazuje počet ze serveru + pending),

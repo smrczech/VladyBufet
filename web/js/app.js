@@ -1,8 +1,12 @@
-import { loadState, addDelta, BufetError } from './api.js';
+import { loadState, addDelta, loadMonths, setPaid, BufetError } from './api.js';
 import {
   CountSync, orderItemsBy, parseSortMode, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank,
-  parseHistory, addHistoryEntry, historyFor, formatHistoryTime,
+  parseHistory, addHistoryEntry, historyFor, formatHistoryTime, monthsForPerson, hasUnconfirmedDebt,
 } from './logic.js';
+import {
+  parseAccount, parseBankCode, toIban, formatAccount, buildSpd, PAYMENT_MESSAGE,
+} from './payment.js';
+import { encodeQr } from './qr.js';
 
 // Výchozí URL a token (obdoba BuildConfig v Android aplikaci). config.js nemusí existovat.
 const defaults = await import('./config.js')
@@ -45,6 +49,13 @@ const st = {
   favorite: storage.get('favorite'),
   sortMode: parseSortMode(storage.get('sort')),
   confirmChanges: storage.get('confirm') !== '0', // potvrzovat + / − (výchozí zapnuto)
+  account: storage.get('account') ?? '', // účet pro QR platbu (kam se za bufet platí)
+  bank: storage.get('bank') ?? '',
+  months: null, // platby po měsících (okno „Platby“)
+  monthsAt: 0,
+  monthsLoading: false,
+  monthsError: null,
+  paidPending: new Set(), // listy, u kterých se právě ukládá Ano / Ne
   orders: new Map(),
   view: 'main',
 };
@@ -112,7 +123,7 @@ const ui = {
   main: $('main'), status: $('status'), page: $('page'), items: $('items'),
   personName: $('person-name'), personTotal: $('person-total'), sheetName: $('sheet-name'),
   fav: $('fav-btn'), prev: $('prev-btn'), next: $('next-btn'),
-  settings: $('settings'), settingsBtn: $('settings-btn'), historyBtn: $('history-btn'), back: $('back-btn'), logo: $('appbar-logo'), title: $('appbar-title'),
+  settings: $('settings'), settingsBtn: $('settings-btn'), historyBtn: $('history-btn'), payBtn: $('pay-btn'), payBadge: $('pay-badge'), back: $('back-btn'), logo: $('appbar-logo'), title: $('appbar-title'),
   ptr: $('ptr'),
 };
 
@@ -142,6 +153,7 @@ async function refresh() {
     st.error = null;
     if (!sheet.people.includes(st.current)) st.current = initialPerson(sheet.people, st.favorite);
     st.orders = new Map(sheet.people.map((p) => [p, orderFor(p)]));
+    refreshMonths(); // na pozadí – kvůli upozornění na nepotvrzenou platbu
   } catch (error) {
     const err = error instanceof BufetError ? error : new BufetError('server', String(error?.message || error));
     if (st.sheet) {
@@ -180,6 +192,8 @@ function render() {
   ui.logo.toggleAttribute('hidden', inSettings); // SVG nemá vlastnost .hidden
   ui.settingsBtn.hidden = inSettings;
   ui.historyBtn.hidden = inSettings;
+  ui.payBtn.hidden = inSettings || !st.favorite; // platby jen pro oblíbenou osobu
+  updatePayBadge();
   ui.title.textContent = inSettings ? 'Nastavení' : 'VladyBufet';
   if (inSettings) return;
 
@@ -337,7 +351,8 @@ async function slide(direction) {
 function toggleFavorite() {
   st.favorite = st.favorite === st.current ? null : st.current;
   storage.set('favorite', st.favorite);
-  renderPage();
+  render();
+  refreshMonths();
 }
 
 // ---------------------------------------------------------------------------
@@ -654,6 +669,211 @@ function openHistory() {
 hist.close.addEventListener('click', () => hist.dialog.close());
 
 // ---------------------------------------------------------------------------
+// Platby po měsících (oblíbená osoba): částka, QR kód, zaplaceno Ano / Ne
+// ---------------------------------------------------------------------------
+
+const MONTHS_MAX_AGE_MS = 5 * 60 * 1000;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICON_QR = 'M3 11h8V3H3v8zm2-6h4v4H5V5zM3 21h8v-8H3v8zm2-6h4v4H5v-4zM13 3v8h8V3h-8zm6 6h-4V5h4v4zM19 19h2v2h-2zM13 13h2v2h-2zM15 15h2v2h-2zM13 17h2v2h-2zM15 19h2v2h-2zM17 17h2v2h-2zM17 13h2v2h-2zM19 15h2v2h-2z';
+const ICON_LOCK = 'M18 8h-1V6A5 5 0 0 0 7 6v2H6a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0v2z';
+
+function icon(d, cls = '') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  if (cls) svg.setAttribute('class', cls);
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
+
+const pay = {
+  dialog: $('pay-dialog'), person: $('pay-person'), status: $('pay-status'), list: $('pay-list'), close: $('pay-close'),
+};
+
+function updatePayBadge() {
+  const due = Boolean(st.favorite) && hasUnconfirmedDebt(st.months, st.favorite);
+  ui.payBadge.hidden = !due;
+  ui.payBtn.classList.toggle('due', due);
+  ui.payBtn.setAttribute('aria-label', due ? 'Platby – nepotvrzená platba za některý měsíc' : 'Platby');
+}
+
+/** Načte měsíce (na pozadí max. jednou za 5 minut, `force` = hned). */
+async function refreshMonths(force = false) {
+  if (!st.favorite || st.monthsLoading) return;
+  if (!force && st.months && Date.now() - st.monthsAt < MONTHS_MAX_AGE_MS) return;
+  st.monthsLoading = true;
+  if (pay.dialog.open) renderPayments();
+  try {
+    st.months = await loadMonths(st.config);
+    st.monthsAt = Date.now();
+    st.monthsError = null;
+  } catch (error) {
+    st.monthsError = error;
+  } finally {
+    st.monthsLoading = false;
+    updatePayBadge();
+    if (pay.dialog.open) renderPayments();
+  }
+}
+
+function paymentState(m) {
+  if (m.confirmed === true) return { text: 'Platba potvrzena', cls: 'ok' };
+  if (m.paid === true) return { text: 'Zaplaceno, čeká na potvrzení', cls: 'wait' };
+  if (!(m.total > 0)) return { text: 'Nic k zaplacení', cls: '' };
+  if (m.current) return { text: 'Měsíc ještě běží', cls: '' };
+  return { text: 'Nezaplaceno', cls: 'bad' };
+}
+
+function paymentRow(m) {
+  const pending = st.paidPending.has(m.sheetName);
+  const canToggle = m.hasPaidRow && !m.locked && !pending;
+  const state = paymentState(m);
+  const due = !m.current && m.hasConfirmedRow && m.total > 0 && m.confirmed !== true;
+  const yesNo = (value) => el('button', {
+    class: 'yesno-btn',
+    type: 'button',
+    'aria-pressed': String(m.paid === value),
+    disabled: !canToggle,
+    text: value ? 'Ano' : 'Ne',
+    onclick: () => togglePaid(m, value),
+  });
+  const cls = ['pay-month', m.locked && 'locked', due && 'due', pending && 'pending'].filter(Boolean).join(' ');
+  return el('li', { class: cls },
+    el('div', { class: 'pay-info' },
+      el('span', { class: 'pay-name' },
+        m.sheetName,
+        m.current && el('span', { class: 'pay-tag', text: 'aktuální' }),
+        m.locked && el('span', { class: 'pay-lock', title: 'Zamčeno – nejde měnit' }, icon(ICON_LOCK))),
+      el('span', { class: `pay-state ${state.cls}`, text: m.locked ? `${state.text} · zamčeno` : state.text })),
+    el('span', { class: 'pay-amount', text: formatKc(m.total) }),
+    el('div', { class: 'pay-actions' },
+      el('button', {
+        class: 'icon-btn qr-btn', type: 'button', 'aria-label': `QR kód pro platbu za ${m.sheetName}`,
+        disabled: !(m.total > 0), onclick: () => openQr(m),
+      }, icon(ICON_QR)),
+      el('div', { class: 'yesno', role: 'group', 'aria-label': `Zaplaceno za ${m.sheetName}` },
+        el('span', { class: 'yesno-label', text: 'Zaplaceno' }), yesNo(true), yesNo(false))));
+}
+
+function renderPayments() {
+  const person = st.favorite;
+  pay.person.textContent = person ? `${person} · nejnovější měsíc nahoře` : '';
+  const months = monthsForPerson(st.months, person);
+  let status = null;
+  if (!st.months && st.monthsLoading) {
+    status = [el('div', { class: 'spinner' }), el('p', { text: 'Načítám měsíce…' })];
+  } else if (st.monthsError && !st.monthsLoading) {
+    status = [el('p', { text: st.monthsError.message }),
+      el('button', { class: 'btn btn-outline', text: 'Zkusit znovu', onclick: () => refreshMonths(true) })];
+  } else if (st.months && months.length === 0) {
+    status = [el('p', { text: `${person} není v žádném měsíčním listu.` })];
+  }
+  pay.status.hidden = !status;
+  if (status) pay.status.replaceChildren(...status);
+  pay.list.classList.toggle('refreshing', st.monthsLoading && Boolean(st.months));
+  pay.list.replaceChildren(...months.map(paymentRow));
+}
+
+async function togglePaid(m, value) {
+  if (m.paid === value || st.paidPending.has(m.sheetName)) return;
+  const person = st.favorite;
+  st.paidPending.add(m.sheetName);
+  renderPayments();
+  try {
+    await setPaid(st.config, m.sheetName, person, value);
+    const month = st.months?.find((x) => x.sheetName === m.sheetName);
+    if (month?.people[person]) month.people[person].paid = value;
+  } catch (error) {
+    showError({ title: 'Platbu se nepodařilo uložit', message: `${m.sheetName}: ${error.message}` });
+    if (error.code === 'LOCKED') refreshMonths(true);
+  } finally {
+    st.paidPending.delete(m.sheetName);
+    updatePayBadge();
+    if (pay.dialog.open) renderPayments();
+  }
+}
+
+function openPayments() {
+  renderPayments();
+  pay.dialog.showModal();
+  pay.list.scrollTop = 0;
+  pay.close.focus();
+  refreshMonths(true);
+}
+
+pay.close.addEventListener('click', () => pay.dialog.close());
+
+// --- QR kód pro platbu ---
+
+const qr = {
+  dialog: $('qr-dialog'), month: $('qr-month'), image: $('qr-image'), amount: $('qr-amount'),
+  account: $('qr-account'), message: $('qr-message'), download: $('qr-download'), share: $('qr-share'),
+  close: $('qr-close'), url: null, file: null,
+};
+
+/** PNG s QR kódem a popiskem (měsíc, částka) – aby byl obrázek v galerii poznat. */
+function qrPng(text, caption) {
+  const code = encodeQr(text, 'M');
+  const scale = 8;
+  const quiet = 4;
+  const side = (code.size + quiet * 2) * scale;
+  const captionHeight = 44;
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side + captionHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#000';
+  for (let y = 0; y < code.size; y++) {
+    for (let x = 0; x < code.size; x++) {
+      if (code.modules[y][x]) ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+    }
+  }
+  ctx.font = '600 20px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(caption, side / 2, side + 18);
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
+async function openQr(m) {
+  const account = parseAccount(st.account);
+  const bank = parseBankCode(st.bank);
+  if (!account || !bank) {
+    showError({
+      title: 'Chybí číslo účtu',
+      message: 'Pro QR platbu vyplň v Nastavení číslo účtu a kód banky (účet, kam se za bufet platí).',
+      actionLabel: 'Otevřít nastavení',
+      onAction: () => { pay.dialog.close(); openSettings(); },
+    });
+    return;
+  }
+  const spd = buildSpd({ iban: toIban(account, bank), amount: m.total });
+  const blob = await qrPng(spd, `VladyBufet · ${m.sheetName} · ${formatKc(m.total).replace(/ /g, ' ')}`);
+  if (qr.url) URL.revokeObjectURL(qr.url);
+  qr.url = URL.createObjectURL(blob);
+  const fileName = `vladybufet-platba-${m.sheetName.replace(/\s+/g, '-')}.png`;
+  qr.file = new File([blob], fileName, { type: 'image/png' });
+  qr.image.src = qr.url;
+  qr.download.href = qr.url;
+  qr.download.download = fileName;
+  qr.share.hidden = !(navigator.canShare && navigator.canShare({ files: [qr.file] }));
+  qr.month.textContent = `${st.favorite} · ${m.sheetName}`;
+  qr.amount.textContent = formatKc(m.total);
+  qr.account.textContent = formatAccount(account, bank);
+  qr.message.textContent = PAYMENT_MESSAGE;
+  qr.dialog.showModal();
+  qr.close.focus();
+}
+
+qr.close.addEventListener('click', () => qr.dialog.close());
+qr.share.addEventListener('click', () => {
+  if (qr.file) navigator.share({ files: [qr.file], title: 'QR platba – VladyBufet' }).catch(() => {});
+});
+
+// ---------------------------------------------------------------------------
 // Nastavení
 // ---------------------------------------------------------------------------
 
@@ -662,7 +882,20 @@ const cfg = {
   test: $('cfg-test'), spinner: $('cfg-spinner'), result: $('cfg-result'),
   sortInputs: document.querySelectorAll('input[name="sort"]'),
   confirm: $('cfg-confirm'),
+  account: $('cfg-account'), bank: $('cfg-bank'), accountError: $('cfg-account-error'),
 };
+
+/** Účet pro QR platbu z formuláře: obě pole prázdná = smazat; jinak musí být platná. */
+function formAccount() {
+  const accountText = cfg.account.value.trim();
+  const bankText = cfg.bank.value.trim();
+  if (!accountText && !bankText) return { ok: true, account: '', bank: '' };
+  if (!parseAccount(accountText)) {
+    return { ok: false, field: cfg.account, message: 'Neplatné číslo účtu – zkontroluj ho (tvar 19-2000145399 nebo 2000145399).' };
+  }
+  if (!parseBankCode(bankText)) return { ok: false, field: cfg.bank, message: 'Kód banky má 4 číslice (např. 0800).' };
+  return { ok: true, account: accountText, bank: bankText };
+}
 
 function formConfig() {
   return { url: cfg.url.value.trim(), token: cfg.token.value.trim() };
@@ -674,6 +907,9 @@ function openSettings() {
   cfg.token.value = st.config.token;
   for (const input of cfg.sortInputs) input.checked = input.value === st.sortMode;
   cfg.confirm.checked = st.confirmChanges;
+  cfg.account.value = st.account;
+  cfg.bank.value = st.bank;
+  cfg.accountError.hidden = true;
   cfg.result.hidden = true;
   render();
 }
@@ -691,10 +927,11 @@ cfg.test.addEventListener('click', async () => {
   cfg.result.hidden = true;
   try {
     const sheet = await loadState(formConfig());
-    const outdated = sheet.apiVersion < 2;
+    const outdated = sheet.apiVersion < 3;
+    const missing = sheet.apiVersion < 2 ? 'kontrola souběžných změn ani platby' : 'platby';
     cfg.result.textContent = `Spojení funguje – list „${sheet.sheetName}“, osob: ${sheet.people.length}, `
       + `položek: ${sheet.items.length}.`
-      + (outdated ? ' Backend je ale starší verze: kontrola souběžných změn nefunguje – '
+      + (outdated ? ` Backend je ale starší verze: nefungují ${missing} – `
         + 'požádej vlastníka tabulky o nasazení nového Code.gs.' : '');
     cfg.result.className = outdated ? 'cfg-result fail' : 'cfg-result ok';
   } catch (error) {
@@ -707,9 +944,24 @@ cfg.test.addEventListener('click', async () => {
   }
 });
 
+for (const input of [cfg.account, cfg.bank]) input.addEventListener('input', () => { cfg.accountError.hidden = true; });
+
 cfg.form.addEventListener('submit', (e) => {
   e.preventDefault();
+  const payment = formAccount();
+  if (!payment.ok) {
+    cfg.accountError.textContent = payment.message;
+    cfg.accountError.hidden = false;
+    payment.field.focus();
+    return;
+  }
+  st.account = payment.account;
+  st.bank = payment.bank;
+  storage.set('account', st.account || null);
+  storage.set('bank', st.bank || null);
+  const urlChanged = st.config.url !== formConfig().url || st.config.token !== formConfig().token;
   st.config = formConfig();
+  if (urlChanged) { st.months = null; st.monthsError = null; }
   storage.set('url', st.config.url);
   storage.set('token', st.config.token);
   const checked = [...cfg.sortInputs].find((input) => input.checked);
@@ -732,11 +984,12 @@ ui.next.addEventListener('click', () => slide(1));
 ui.fav.addEventListener('click', toggleFavorite);
 ui.settingsBtn.addEventListener('click', openSettings);
 ui.historyBtn.addEventListener('click', openHistory);
+ui.payBtn.addEventListener('click', openPayments);
 ui.back.addEventListener('click', closeSettings);
 
 document.addEventListener('keydown', (e) => {
   if (st.view !== 'main' || amount.dialog.open || errBox.dialog.open || hist.dialog.open
-    || confirmBox.dialog.open || e.target.closest?.('input')) return;
+    || confirmBox.dialog.open || pay.dialog.open || qr.dialog.open || e.target.closest?.('input')) return;
   if (e.key === 'ArrowLeft') slide(-1);
   if (e.key === 'ArrowRight') slide(1);
 });

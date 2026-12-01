@@ -11,6 +11,15 @@
  *     `expected` (nepovinné) = počet, který klient v buňce čeká; když v tabulce je jiný,
  *     nic se nezapíše a vrátí se chyba CONFLICT s aktuální hodnotou (error.value).
  *
+ *   GET  ?action=months&token=…
+ *     → { ok: true, apiVersion, current, months: [{ sheetName, current, hasPaidRow, hasConfirmedRow,
+ *          people: { jméno: { total, paid, confirmed, locked } } }] }   (nejnovější měsíc první)
+ *     paid / confirmed = řádky „zaplaceno“ / „potvrzeno“ (true = Ano, false = Ne, null = prázdné),
+ *     locked = buňka „zaplaceno“ dané osoby je chráněná (Data → Chránit listy a rozsahy).
+ *
+ *   POST ?token=…   tělo: { action: "setPaid", sheetName, person, paid: true|false }
+ *     → { ok: true, apiVersion, sheetName, person, paid }   (zapíše Ano/Ne do řádku „zaplaceno“)
+ *
  *   Chyba → { ok: false, error: { code, message, value? } }
  *
  * Token je uložený ve Script Properties pod klíčem TOKEN (viz README.md).
@@ -21,7 +30,7 @@ var MONTHS = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen',
 
 var SHEET_NAME_RE = /^(leden|únor|březen|duben|květen|červen|červenec|srpen|září|říjen|listopad|prosinec) (\d{2})$/;
 
-var API_VERSION = 2; // 2 = podpora `expected` (kontrola souběžné změny)
+var API_VERSION = 3; // 2 = podpora `expected` (kontrola souběžné změny), 3 = měsíce a platby
 var MAX_ABS_DELTA = 100000;
 var LOCK_TIMEOUT_MS = 10000;
 
@@ -34,8 +43,9 @@ function doGet(e) {
     var params = (e && e.parameter) || {};
     checkToken_(params.token);
     var action = params.action || 'state';
-    if (action !== 'state') throw apiError_('BAD_REQUEST', 'Neznámá akce: ' + action);
-    return getState_();
+    if (action === 'state') return getState_();
+    if (action === 'months') return getMonths_();
+    throw apiError_('BAD_REQUEST', 'Neznámá akce: ' + action);
   });
 }
 
@@ -45,8 +55,9 @@ function doPost(e) {
     var body = parseBody_(e);
     checkToken_(params.token || body.token);
     var action = body.action || params.action;
-    if (action !== 'add') throw apiError_('BAD_REQUEST', 'Neznámá akce: ' + action);
-    return addDelta_(body);
+    if (action === 'add') return addDelta_(body);
+    if (action === 'setPaid') return setPaid_(body);
+    throw apiError_('BAD_REQUEST', 'Neznámá akce: ' + action);
   });
 }
 
@@ -122,9 +133,163 @@ function addDelta_(body) {
   }
 }
 
+/** Všechny měsíční listy s částkami a stavem platby po osobách, nejnovější první. */
+function getMonths_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheets = ss.getSheets();
+  var current = pickActiveSheetName(sheets.map(function (s) { return s.getName(); }));
+  var months = [];
+  sheets.forEach(function (sheet) {
+    var name = sheet.getName();
+    if (sheetDateKey(name) === null) return; // jen listy „<měsíc> <rr>“
+    var summary;
+    try {
+      summary = paymentSummary(sheet.getDataRange().getValues());
+    } catch (err) {
+      return; // list bez sloupce „cena“ není měsíc bufetu
+    }
+    var locks = sheetLocks_(sheet);
+    var people = {};
+    summary.people.forEach(function (p) {
+      people[p.name] = {
+        total: p.total,
+        paid: p.paid,
+        confirmed: p.confirmed,
+        locked: summary.paidRow === null ? locks.sheet.length > 0 : isCellLocked(locks, summary.paidRow, p.col + 1)
+      };
+    });
+    months.push({
+      sheetName: name,
+      current: name === current,
+      hasPaidRow: summary.paidRow !== null,
+      hasConfirmedRow: summary.confirmedRow !== null,
+      people: people
+    });
+  });
+  return { apiVersion: API_VERSION, current: current, months: sortMonthsNewestFirst(months) };
+}
+
+/** Zapíše Ano / Ne do řádku „zaplaceno“ u osoby (jen když buňka není chráněná). */
+function setPaid_(body) {
+  var sheetName = String(body.sheetName || '');
+  var person = String(body.person || '');
+  if (!sheetName) throw apiError_('BAD_REQUEST', 'Chybí sheetName.');
+  if (!person) throw apiError_('BAD_REQUEST', 'Chybí person.');
+  if (body.paid !== true && body.paid !== false) throw apiError_('BAD_REQUEST', 'Chybí paid (true / false).');
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_TIMEOUT_MS)) throw apiError_('BUSY', 'Tabulka je zaneprázdněná, zkus to znovu.');
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
+    if (!sheet) throw apiError_('SHEET_NOT_FOUND', 'List „' + sheetName + '“ neexistuje.');
+    var summary = paymentSummary(sheet.getDataRange().getValues());
+    var target = null;
+    for (var i = 0; i < summary.people.length; i++) {
+      if (summary.people[i].name === person) { target = summary.people[i]; break; }
+    }
+    if (!target) throw apiError_('PERSON_NOT_FOUND', 'Osoba „' + person + '“ v listu není.');
+    if (summary.paidRow === null) throw apiError_('NO_PAID_ROW', 'V listu „' + sheetName + '“ chybí řádek „zaplaceno“.');
+    // Skript běží pod vlastníkem, ochranu by obešel – proto ji kontroluje sám.
+    if (isCellLocked(sheetLocks_(sheet), summary.paidRow, target.col + 1)) {
+      throw apiError_('LOCKED', 'List „' + sheetName + '“ je zamčený, platbu už nejde změnit.');
+    }
+    var cell = sheet.getRange(summary.paidRow, target.col + 1);
+    cell.setValue(yesNoValue_(cell, body.paid));
+    SpreadsheetApp.flush();
+    return { apiVersion: API_VERSION, sheetName: sheetName, person: person, paid: body.paid };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Ochrany listu: { sheet: [{ except: [obdélník] }], ranges: [obdélník] }, obdélník = { row, lastRow, col, lastCol }. */
+function sheetLocks_(sheet) {
+  var box = function (range) {
+    return { row: range.getRow(), lastRow: range.getLastRow(), col: range.getColumn(), lastCol: range.getLastColumn() };
+  };
+  return {
+    sheet: sheet.getProtections(SpreadsheetApp.ProtectionType.SHEET).map(function (p) {
+      return { except: p.getUnprotectedRanges().map(box) };
+    }),
+    ranges: sheet.getProtections(SpreadsheetApp.ProtectionType.RANGE).map(function (p) { return box(p.getRange()); })
+  };
+}
+
+/** Hodnota pro buňku „zaplaceno“ podle jejího ověření dat (rozbalovací seznam / zaškrtávací políčko). */
+function yesNoValue_(cell, paid) {
+  var rule = cell.getDataValidation();
+  if (!rule) return pickYesNo([], paid);
+  var type = rule.getCriteriaType();
+  var criteria = SpreadsheetApp.DataValidationCriteria;
+  if (type === criteria.CHECKBOX) return paid;
+  if (type === criteria.VALUE_IN_LIST) return pickYesNo(rule.getCriteriaValues()[0] || [], paid);
+  if (type === criteria.VALUE_IN_RANGE) {
+    var options = [];
+    rule.getCriteriaValues()[0].getValues().forEach(function (row) { options = options.concat(row); });
+    return pickYesNo(options, paid);
+  }
+  return pickYesNo([], paid);
+}
+
 // ---------------------------------------------------------------------------
 // Čisté funkce (bez závislosti na Apps Script API) – pokryté testy v test/
 // ---------------------------------------------------------------------------
+
+/** Buňka „Ano“ / „Ne“ → true / false; prázdná nebo jiná → null. */
+function toYesNo(value) {
+  if (value === true || value === false) return value;
+  var s = normalizeLabel(value);
+  if (s === 'ano' || s === 'a' || s === 'yes' || s === 'true') return true;
+  if (s === 'ne' || s === 'n' || s === 'no' || s === 'false') return false;
+  return null;
+}
+
+/** Z voleb rozbalovacího seznamu vybere tu pro Ano / Ne (zachová jejich zápis, např. „ANO“). */
+function pickYesNo(options, paid) {
+  for (var i = 0; i < options.length; i++) {
+    if (toYesNo(options[i]) === paid) return options[i];
+  }
+  return paid ? 'Ano' : 'Ne';
+}
+
+/** Číslo řádku (od 1), jehož popisek ve sloupci A začíná daným slovem; jinak null. */
+function findLabelRow(values, word) {
+  for (var r = 0; r < values.length; r++) {
+    if (normalizeLabel(values[r][0]).indexOf(word) === 0) return r + 1;
+  }
+  return null;
+}
+
+/**
+ * Souhrn plateb listu: řádky „zaplaceno“ / „potvrzeno“ a po osobách částka a stav.
+ * → { paidRow, confirmedRow, people: [{ name, col, total, paid, confirmed }] }
+ */
+function paymentSummary(values) {
+  var parsed = parseSheet(values);
+  var totals = computeTotals(parsed);
+  var paidRow = findLabelRow(values, 'zaplaceno');
+  var confirmedRow = findLabelRow(values, 'potvrzeno');
+  var cell = function (row, col) { return row === null ? null : toYesNo(values[row - 1][col]); };
+  return {
+    paidRow: paidRow,
+    confirmedRow: confirmedRow,
+    people: parsed.people.map(function (p) {
+      return { name: p.name, col: p.col, total: totals[p.name], paid: cell(paidRow, p.col), confirmed: cell(confirmedRow, p.col) };
+    })
+  };
+}
+
+/** Je buňka (řádek, sloupec od 1) chráněná? Ochrana celého listu neplatí pro její výjimky. */
+function isCellLocked(locks, row, col) {
+  var covers = function (box) { return row >= box.row && row <= box.lastRow && col >= box.col && col <= box.lastCol; };
+  var bySheet = locks.sheet.some(function (p) { return !p.except.some(covers); });
+  return bySheet || locks.ranges.some(covers);
+}
+
+/** Měsíce seřazené od nejnovějšího (podle názvu „<měsíc> <rr>“). */
+function sortMonthsNewestFirst(months) {
+  return months.slice().sort(function (a, b) { return sheetDateKey(b.sheetName) - sheetDateKey(a.sheetName); });
+}
 
 /**
  * Vybere aktivní list: ten s nejvyšším (rok, měsíc) mezi listy pojmenovanými

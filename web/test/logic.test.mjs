@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import {
   orderItems, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank, CountSync,
   orderItemsBy, parseSortMode, SORT_TAKEN, SORT_SHEET,
-  parseHistory, addHistoryEntry, historyFor, formatHistoryTime,
+  parseHistory, addHistoryEntry, historyFor, formatHistoryTime, monthsForPerson, hasUnconfirmedDebt,
 } from '../js/logic.js';
-import { loadState, addDelta, validateConfig, BufetError } from '../js/api.js';
+import { loadState, addDelta, validateConfig, BufetError, loadMonths, setPaid } from '../js/api.js';
 
 const item = (row, price, counts = {}) => ({ row, name: `Položka ${row}`, price, counts });
 const items = [
@@ -288,4 +288,40 @@ test('historie: uložení a načtení, poškozená data = prázdná historie', (
 
 test('historie: formát času', () => {
   assert.equal(formatHistoryTime(new Date(2026, 10, 30, 9, 5).getTime()), '30. 11. 9:05');
+});
+
+const monthsJson = {
+  ok: true, apiVersion: 3, current: 'listopad 26',
+  months: [
+    { sheetName: 'listopad 26', current: true, hasPaidRow: true, hasConfirmedRow: true,
+      people: { Kuba: { total: 470, paid: false, confirmed: null, locked: false } } },
+    { sheetName: 'říjen 26', current: false, hasPaidRow: true, hasConfirmedRow: true,
+      people: { Kuba: { total: 300, paid: true, confirmed: true, locked: true }, Tom: { total: 50, paid: true, confirmed: null, locked: false } } },
+    { sheetName: 'září 26', current: false, hasPaidRow: true, hasConfirmedRow: true,
+      people: { Kuba: { total: 0, paid: null, confirmed: null, locked: false } } },
+  ],
+};
+
+test('platby: měsíce osoby a nepotvrzená platba jen za uplynulé měsíce s dluhem', async () => {
+  const months = await loadMonths(config, fakeFetch(() => jsonResponse(monthsJson)));
+  assert.deepEqual(monthsForPerson(months, 'Kuba').map((m) => [m.sheetName, m.total, m.locked]),
+    [['listopad 26', 470, false], ['říjen 26', 300, true], ['září 26', 0, false]]);
+  assert.deepEqual(monthsForPerson(months, 'Tom').map((m) => m.sheetName), ['říjen 26']);
+  assert.equal(hasUnconfirmedDebt(months, 'Kuba'), false); // aktuální měsíc se nepočítá, září bez dluhu
+  assert.equal(hasUnconfirmedDebt(months, 'Tom'), true); // zaplatil, ale správce nepotvrdil
+  assert.equal(hasUnconfirmedDebt(months, null), false);
+});
+
+test('platby: starý backend → srozumitelná chyba, setPaid posílá správné tělo', async () => {
+  const old = fakeFetch(() => jsonResponse({ ok: false, error: { code: 'BAD_REQUEST', message: 'Neznámá akce: months' } }));
+  await assert.rejects(loadMonths(config, old), (e) => e.code === 'OUTDATED');
+  let sent = null;
+  const paid = await setPaid(config, 'říjen 26', 'Kuba', true, async (url, init) => {
+    sent = JSON.parse(init.body);
+    return jsonResponse({ ok: true, apiVersion: 3, sheetName: 'říjen 26', person: 'Kuba', paid: true });
+  });
+  assert.equal(paid, true);
+  assert.deepEqual(sent, { action: 'setPaid', sheetName: 'říjen 26', person: 'Kuba', paid: true });
+  const locked = fakeFetch(() => jsonResponse({ ok: false, error: { code: 'LOCKED', message: 'List je zamčený.' } }));
+  await assert.rejects(setPaid(config, 'říjen 26', 'Kuba', false, locked), (e) => e.code === 'LOCKED');
 });

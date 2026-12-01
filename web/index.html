@@ -34,6 +34,11 @@
       </g>
     </svg>
     <h1 id="appbar-title">VladyBufet</h1>
+    <!-- Platby oblíbené osoby; „!“ = nepotvrzená platba za některý uplynulý měsíc. -->
+    <button id="pay-btn" class="icon-btn pay-btn" aria-label="Platby" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 18v1c0 1.1-.9 2-2 2H5a2 2 0 0 1-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h9zm-9-2h10V8H12v8zm4-2.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
+      <span id="pay-badge" class="badge" aria-hidden="true" hidden>!</span>
+    </button>
     <button id="history-btn" class="icon-btn" aria-label="Historie změn">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
     </button>
@@ -106,6 +111,21 @@
             <small>před každou změnou se zeptat, aby se nic nezměnilo omylem</small></span>
         </label>
       </fieldset>
+      <fieldset class="choice-group">
+        <legend>Platba QR kódem (účet, kam se platí za bufet)</legend>
+        <div class="account-row">
+          <label class="field">
+            <span>Číslo účtu</span>
+            <input id="cfg-account" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
+                   placeholder="např. 19-2000145399">
+          </label>
+          <label class="field bank-field">
+            <span>Kód banky</span>
+            <input id="cfg-bank" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0800">
+          </label>
+        </div>
+        <p id="cfg-account-error" class="cfg-result fail" hidden></p>
+      </fieldset>
       <button type="submit" class="btn btn-filled btn-block">Uložit</button>
     </form>
   </section>
@@ -138,6 +158,47 @@
     </div>
     <p id="history-empty" class="history-empty">V tomto listu zatím žádné změny z tohoto zařízení.</p>
     <ul id="history-list" class="history-list"></ul>
+  </dialog>
+
+  <!-- Platby oblíbené osoby po měsících (listech), nejnovější nahoře. -->
+  <dialog id="pay-dialog" class="dialog history-dialog pay-dialog" aria-labelledby="pay-title">
+    <div class="history-head">
+      <div class="history-heading">
+        <h3 id="pay-title">Platby</h3>
+        <p id="pay-person" class="history-sheet"></p>
+      </div>
+      <button id="pay-close" class="icon-btn" type="button" aria-label="Zavřít">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div id="pay-status" class="pay-status" hidden></div>
+    <ul id="pay-list" class="pay-list"></ul>
+  </dialog>
+
+  <!-- QR kód pro platbu jednoho měsíce. -->
+  <dialog id="qr-dialog" class="dialog qr-dialog" aria-labelledby="qr-title">
+    <div class="history-head">
+      <div class="history-heading">
+        <h3 id="qr-title">QR platba</h3>
+        <p id="qr-month" class="history-sheet"></p>
+      </div>
+      <button id="qr-close" class="icon-btn" type="button" aria-label="Zavřít">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="qr-body">
+      <img id="qr-image" class="qr-image" alt="QR kód pro platbu">
+      <dl class="qr-details">
+        <dt>Částka</dt><dd id="qr-amount"></dd>
+        <dt>Účet</dt><dd id="qr-account"></dd>
+        <dt>Zpráva</dt><dd id="qr-message"></dd>
+      </dl>
+      <p class="hint">Obrázek ulož a v bankovní aplikaci ho načti přes „QR platba“ → z galerie.</p>
+      <div class="dialog-actions">
+        <button type="button" id="qr-share" class="btn btn-outline" hidden>Sdílet</button>
+        <a id="qr-download" class="btn btn-filled btn-link" download>Stáhnout obrázek</a>
+      </div>
+    </div>
   </dialog>
 
   <!-- Potvrzení změny počtu tlačítkem + / − (vypnutelné v Nastavení). -->

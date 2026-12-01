@@ -130,3 +130,46 @@ test('resolveTarget: ověří řádek zboží, název a osobu', () => {
   assert.throws(() => gs.resolveTarget(parsed, 3, 'Nikdo', 'Magnum'), /Nikdo/);
   assert.throws(() => gs.resolveTarget(parsed, 3, 'suma položek', 'Magnum'));
 });
+
+test('paymentSummary: částky a stav Ano/Ne z řádků „zaplaceno“ a „potvrzeno“', () => {
+  const s = gs.paymentSummary(sampleSheet());
+  assert.equal(s.paidRow, 7);
+  assert.equal(s.confirmedRow, 8);
+  assert.deepEqual(plain(s.people), [
+    { name: 'PeťaPie', col: 2, total: 35, paid: false, confirmed: false },
+    { name: 'Kuba', col: 3, total: 470, paid: true, confirmed: false },
+    { name: 'Staňa', col: 4, total: 40, paid: false, confirmed: false },
+  ]);
+});
+
+test('paymentSummary: list bez řádků plateb a prázdné buňky = null', () => {
+  const values = sampleSheet().slice(0, 6);
+  const s = gs.paymentSummary(values);
+  assert.equal(s.paidRow, null);
+  assert.equal(s.people[0].paid, null);
+  const withEmpty = sampleSheet();
+  withEmpty[6] = ['Zaplaceno:', '', '', 'Ano', true, '', ''];
+  assert.deepEqual(plain(gs.paymentSummary(withEmpty).people.map((p) => p.paid)), [null, true, true]);
+});
+
+test('toYesNo a pickYesNo: zachová zápis voleb z rozbalovacího seznamu', () => {
+  assert.deepEqual([' ANO ', 'ne', '', 'možná', false].map((v) => gs.toYesNo(v)), [true, false, null, null, false]);
+  assert.equal(gs.pickYesNo(['ANO', 'NE'], true), 'ANO');
+  assert.equal(gs.pickYesNo(['ANO', 'NE'], false), 'NE');
+  assert.equal(gs.pickYesNo([], true), 'Ano');
+});
+
+test('isCellLocked: ochrana listu (s výjimkami) i ochrana rozsahu', () => {
+  const box = (row, lastRow, col, lastCol) => ({ row, lastRow, col, lastCol });
+  assert.equal(gs.isCellLocked({ sheet: [], ranges: [] }, 17, 3), false);
+  assert.equal(gs.isCellLocked({ sheet: [{ except: [] }], ranges: [] }, 17, 3), true);
+  // celý list zamčený kromě řádku „zaplaceno“ → zaplaceno jde měnit
+  assert.equal(gs.isCellLocked({ sheet: [{ except: [box(17, 17, 1, 20)] }], ranges: [] }, 17, 3), false);
+  assert.equal(gs.isCellLocked({ sheet: [], ranges: [box(17, 18, 3, 3)] }, 17, 3), true);
+  assert.equal(gs.isCellLocked({ sheet: [], ranges: [box(17, 18, 4, 9)] }, 17, 3), false);
+});
+
+test('sortMonthsNewestFirst: podle roku a měsíce, ne podle abecedy', () => {
+  const sorted = gs.sortMonthsNewestFirst(['červen 26', 'prosinec 25', 'červenec 26', 'leden 26'].map((sheetName) => ({ sheetName })));
+  assert.deepEqual(plain(sorted.map((m) => m.sheetName)), ['červenec 26', 'červen 26', 'leden 26', 'prosinec 25']);
+});
