@@ -13,7 +13,8 @@
  *
  *   GET  ?action=months&token=…
  *     → { ok: true, apiVersion, current, months: [{ sheetName, current, hasPaidRow, hasConfirmedRow,
- *          people: { jméno: { total, paid, confirmed, locked } } }] }   (nejnovější měsíc první)
+ *          people: { jméno: { total, paid, confirmed, locked } } }] }
+ *     jen poslední 3 měsíční listy (aktuální a dva předchozí), nejnovější první;
  *     paid / confirmed = řádky „zaplaceno“ / „potvrzeno“ (true = Ano, false = Ne, null = prázdné),
  *     locked = buňka „zaplaceno“ dané osoby je chráněná (Data → Chránit listy a rozsahy).
  *
@@ -32,6 +33,7 @@ var SHEET_NAME_RE = /^(leden|únor|březen|duben|květen|červen|červenec|srpen
 
 var API_VERSION = 3; // 2 = podpora `expected` (kontrola souběžné změny), 3 = měsíce a platby
 var MAX_ABS_DELTA = 100000;
+var MONTHS_SHOWN = 3; // platby: aktuální měsíc a dva předchozí
 var LOCK_TIMEOUT_MS = 10000;
 
 // ---------------------------------------------------------------------------
@@ -133,15 +135,14 @@ function addDelta_(body) {
   }
 }
 
-/** Všechny měsíční listy s částkami a stavem platby po osobách, nejnovější první. */
+/** Posledních MONTHS_SHOWN měsíčních listů s částkami a stavem platby po osobách, nejnovější první. */
 function getMonths_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheets = ss.getSheets();
-  var current = pickActiveSheetName(sheets.map(function (s) { return s.getName(); }));
+  var names = ss.getSheets().map(function (s) { return s.getName(); });
+  var current = pickActiveSheetName(names);
   var months = [];
-  sheets.forEach(function (sheet) {
-    var name = sheet.getName();
-    if (sheetDateKey(name) === null) return; // jen listy „<měsíc> <rr>“
+  newestMonthNames(names, MONTHS_SHOWN).forEach(function (name) {
+    var sheet = ss.getSheetByName(name);
     var summary;
     try {
       summary = paymentSummary(sheet.getDataRange().getValues());
@@ -284,6 +285,14 @@ function isCellLocked(locks, row, col) {
   var covers = function (box) { return row >= box.row && row <= box.lastRow && col >= box.col && col <= box.lastCol; };
   var bySheet = locks.sheet.some(function (p) { return !p.except.some(covers); });
   return bySheet || locks.ranges.some(covers);
+}
+
+/** Názvy nejnovějších `count` měsíčních listů („<měsíc> <rr>“), nejnovější první. */
+function newestMonthNames(names, count) {
+  return names
+    .filter(function (name) { return sheetDateKey(name) !== null; })
+    .sort(function (a, b) { return sheetDateKey(b) - sheetDateKey(a); })
+    .slice(0, count);
 }
 
 /** Měsíce seřazené od nejnovějšího (podle názvu „<měsíc> <rr>“). */

@@ -114,10 +114,16 @@ export function formatHistoryTime(t) {
 // Platby po měsících (okno „Platby“ pro oblíbenou osobu)
 // ---------------------------------------------------------------------------
 
-/** Měsíce, ve kterých osoba je, s její částkou a stavem (pořadí ze serveru = nejnovější první). */
+/** Zobrazují a kontrolují se jen poslední listy: aktuální měsíc a dva předchozí. */
+export const MONTHS_SHOWN = 3;
+
+/**
+ * Měsíce (z posledních MONTHS_SHOWN listů), ve kterých osoba je, s její částkou a stavem
+ * (pořadí ze serveru = nejnovější první).
+ */
 export function monthsForPerson(months, person) {
   if (!months || !person) return [];
-  return months.filter((m) => m.people[person]).map((m) => ({
+  return months.slice(0, MONTHS_SHOWN).filter((m) => m.people[person]).map((m) => ({
     sheetName: m.sheetName,
     current: m.current,
     hasPaidRow: m.hasPaidRow,

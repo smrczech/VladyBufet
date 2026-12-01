@@ -299,6 +299,9 @@ const monthsJson = {
       people: { Kuba: { total: 300, paid: true, confirmed: true, locked: true }, Tom: { total: 50, paid: true, confirmed: null, locked: false } } },
     { sheetName: 'září 26', current: false, hasPaidRow: true, hasConfirmedRow: true,
       people: { Kuba: { total: 0, paid: null, confirmed: null, locked: false } } },
+    // čtvrtý list zpět: nezobrazuje se a nekontroluje (jen poslední 3)
+    { sheetName: 'srpen 26', current: false, hasPaidRow: true, hasConfirmedRow: true,
+      people: { Kuba: { total: 999, paid: false, confirmed: false, locked: false } } },
   ],
 };
 

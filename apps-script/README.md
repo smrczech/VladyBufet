@@ -64,8 +64,9 @@ když žádný název nevyhovuje, první list zleva.
 
 ### `GET ?action=months&token=…`
 
-Všechny měsíční listy (`<měsíc> <rr>`) s částkou a stavem platby po osobách, nejnovější první.
-Aplikace z toho skládá okno „Platby“ pro oblíbenou osobu.
+Poslední tři měsíční listy (`<měsíc> <rr>`: aktuální měsíc a dva předchozí) s částkou a stavem
+platby po osobách, nejnovější první. Starší listy se nečtou ani nekontrolují. Aplikace z toho
+skládá okno „Platby“ pro oblíbenou osobu.
 
 ```json
 {

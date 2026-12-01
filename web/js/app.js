@@ -1,7 +1,7 @@
 import { loadState, addDelta, loadMonths, setPaid, BufetError } from './api.js';
 import {
   CountSync, orderItemsBy, parseSortMode, applyOrder, totalPrice, initialPerson, formatKc, isPiggyBank,
-  parseHistory, addHistoryEntry, historyFor, formatHistoryTime, monthsForPerson, hasUnconfirmedDebt,
+  parseHistory, addHistoryEntry, historyFor, formatHistoryTime, monthsForPerson, hasUnconfirmedDebt, MONTHS_SHOWN,
 } from './logic.js';
 import {
   parseAccount, parseBankCode, toIban, formatAccount, buildSpd, PAYMENT_MESSAGE,
@@ -759,7 +759,7 @@ function paymentRow(m) {
 
 function renderPayments() {
   const person = st.favorite;
-  pay.person.textContent = person ? `${person} · nejnovější měsíc nahoře` : '';
+  pay.person.textContent = person ? `${person} · poslední ${MONTHS_SHOWN} měsíce` : '';
   const months = monthsForPerson(st.months, person);
   let status = null;
   if (!st.months && st.monthsLoading) {

@@ -173,3 +173,9 @@ test('sortMonthsNewestFirst: podle roku a měsíce, ne podle abecedy', () => {
   const sorted = gs.sortMonthsNewestFirst(['červen 26', 'prosinec 25', 'červenec 26', 'leden 26'].map((sheetName) => ({ sheetName })));
   assert.deepEqual(plain(sorted.map((m) => m.sheetName)), ['červenec 26', 'červen 26', 'leden 26', 'prosinec 25']);
 });
+
+test('newestMonthNames: jen poslední tři měsíční listy, nejnovější první', () => {
+  const names = ['Ceník', 'září 26', 'listopad 26', 'srpen 26', 'říjen 26', 'prosinec 25'];
+  assert.deepEqual(plain(gs.newestMonthNames(names, 3)), ['listopad 26', 'říjen 26', 'září 26']);
+  assert.deepEqual(plain(gs.newestMonthNames(['Ceník', 'leden 27'], 3)), ['leden 27']);
+});
