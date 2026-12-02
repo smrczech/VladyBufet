@@ -115,9 +115,13 @@
         <legend>Platba QR kódem (účet, kam se platí za bufet)</legend>
         <div class="account-row">
           <label class="field">
+            <span>Předčíslí</span>
+            <input id="cfg-prefix" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="19">
+          </label>
+          <label class="field">
             <span>Číslo účtu</span>
             <input id="cfg-account" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
-                   placeholder="např. 19-2000145399">
+                   placeholder="2000145399">
           </label>
           <label class="field bank-field">
             <span>Kód banky</span>

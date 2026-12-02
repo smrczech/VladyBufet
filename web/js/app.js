@@ -895,19 +895,42 @@ const cfg = {
   test: $('cfg-test'), spinner: $('cfg-spinner'), result: $('cfg-result'),
   sortInputs: document.querySelectorAll('input[name="sort"]'),
   confirm: $('cfg-confirm'),
-  account: $('cfg-account'), bank: $('cfg-bank'), accountError: $('cfg-account-error'),
+  prefix: $('cfg-prefix'), account: $('cfg-account'), bank: $('cfg-bank'), accountError: $('cfg-account-error'),
 };
 
-/** Účet pro QR platbu z formuláře: obě pole prázdná = smazat; jinak musí být platná. */
+/**
+ * Účet pro QR platbu z formuláře (předčíslí, číslo, kód banky – na telefonu číselná klávesnice
+ * bez pomlčky, proto zvlášť). Vložený celý tvar „19-2000145399/0800“ v poli čísla se rozdělí.
+ * Vše prázdné = smazat; jinak musí být platné. Ukládá se jako „předčíslí-číslo“.
+ */
 function formAccount() {
-  const accountText = cfg.account.value.trim();
-  const bankText = cfg.bank.value.trim();
-  if (!accountText && !bankText) return { ok: true, account: '', bank: '' };
-  if (!parseAccount(accountText)) {
-    return { ok: false, field: cfg.account, message: 'Neplatné číslo účtu – zkontroluj ho (tvar 19-2000145399 nebo 2000145399).' };
+  let prefixText = cfg.prefix.value.trim();
+  let numberText = cfg.account.value.trim();
+  let bankText = cfg.bank.value.trim();
+  const pasted = /^(?:(\d+)\s*-\s*)?(\d+)\s*\/\s*(\d+)$|^(\d+)\s*-\s*(\d+)$/.exec(numberText);
+  if (pasted) {
+    prefixText = pasted[1] || pasted[4] || prefixText;
+    numberText = pasted[2] || pasted[5];
+    bankText = pasted[3] || bankText;
+  }
+  if (!prefixText && !numberText && !bankText) return { ok: true, account: '', bank: '' };
+  if (!parseAccount(numberText)) {
+    return { ok: false, field: cfg.account, message: 'Neplatné číslo účtu – zkontroluj ho (2 až 10 číslic, např. 2000145399).' };
+  }
+  const account = prefixText ? `${prefixText}-${numberText}` : numberText;
+  if (!parseAccount(account)) {
+    return { ok: false, field: cfg.prefix, message: 'Neplatné předčíslí – zkontroluj ho (až 6 číslic, např. 19), nebo ho nech prázdné.' };
   }
   if (!parseBankCode(bankText)) return { ok: false, field: cfg.bank, message: 'Kód banky má 4 číslice (např. 0800).' };
-  return { ok: true, account: accountText, bank: bankText };
+  return { ok: true, account, bank: bankText };
+}
+
+/** Uložený účet do polí formuláře. */
+function fillAccount() {
+  const parsed = parseAccount(st.account);
+  cfg.prefix.value = parsed ? parsed.prefix : '';
+  cfg.account.value = parsed ? parsed.number : st.account;
+  cfg.bank.value = st.bank;
 }
 
 function formConfig() {
@@ -920,8 +943,7 @@ function openSettings() {
   cfg.token.value = st.config.token;
   for (const input of cfg.sortInputs) input.checked = input.value === st.sortMode;
   cfg.confirm.checked = st.confirmChanges;
-  cfg.account.value = st.account;
-  cfg.bank.value = st.bank;
+  fillAccount();
   cfg.accountError.hidden = true;
   cfg.result.hidden = true;
   render();
@@ -957,7 +979,7 @@ cfg.test.addEventListener('click', async () => {
   }
 });
 
-for (const input of [cfg.account, cfg.bank]) input.addEventListener('input', () => { cfg.accountError.hidden = true; });
+for (const input of [cfg.prefix, cfg.account, cfg.bank]) input.addEventListener('input', () => { cfg.accountError.hidden = true; });
 
 cfg.form.addEventListener('submit', (e) => {
   e.preventDefault();

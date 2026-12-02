@@ -588,7 +588,7 @@ main, .settings {
 .qr-body .dialog-actions { margin-top: 0; }
 .btn-link { display: inline-flex; align-items: center; text-decoration: none; }
 
-.account-row { display: grid; grid-template-columns: 1fr 96px; gap: 12px; }
+.account-row { display: grid; grid-template-columns: 76px 1fr 76px; gap: 8px; }
 .account-row input { width: 100%; min-width: 0; }
 
 /* ---------- potvrzení změny počtu ---------- */
