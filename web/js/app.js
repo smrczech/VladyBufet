@@ -192,8 +192,7 @@ function render() {
   ui.logo.toggleAttribute('hidden', inSettings); // SVG nemá vlastnost .hidden
   ui.settingsBtn.hidden = inSettings;
   ui.historyBtn.hidden = inSettings;
-  ui.payBtn.hidden = inSettings || !st.favorite; // platby jen pro oblíbenou osobu
-  updatePayBadge();
+  updatePayButton();
   ui.title.textContent = inSettings ? 'Nastavení' : 'VladyBufet';
   if (inSettings) return;
 
@@ -312,6 +311,7 @@ function switchPerson(direction) {
   st.current = people[(index + direction + people.length) % people.length];
   st.orders.set(st.current, orderFor(st.current)); // pořadí se přepočítá jen při přepnutí
   renderPage();
+  updatePayButton();
   window.scrollTo({ top: 0 });
 }
 
@@ -693,6 +693,12 @@ function icon(d, cls = '') {
 const pay = {
   dialog: $('pay-dialog'), person: $('pay-person'), status: $('pay-status'), list: $('pay-list'), close: $('pay-close'),
 };
+
+/** Tlačítko plateb jen na stránce oblíbené osoby (mimo Nastavení). */
+function updatePayButton() {
+  ui.payBtn.hidden = st.view === 'settings' || !st.favorite || st.current !== st.favorite;
+  updatePayBadge();
+}
 
 function updatePayBadge() {
   const due = Boolean(st.favorite) && hasUnconfirmedDebt(st.months, st.favorite);
